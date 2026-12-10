@@ -1,0 +1,166 @@
+# Milestone 1 Benchmark Manifest (BF16-First Evaluation Suite)
+# Downloaded into data/benchmarks/ and checked for zero contamination against data/processed/train/*.parquet
+
+seed: 42
+output_dir: data/benchmarks
+
+jarvis_files:
+  - src: ../Jarvis/scripts/daily_tasks_20.json
+    dst: jarvis/daily_tasks_20.json
+  - src: ../Jarvis/scripts/daily_tasks_generalization.json
+    dst: jarvis/daily_tasks_generalization.json
+
+benchmarks:
+  # =========================================================================
+  # Tier 1 — Fast Ablation Gate (BF16)
+  # =========================================================================
+  - name: gsm8k
+    tier: tier1
+    area: reasoning_depth
+    modality: text
+    mode: hf_stream
+    repo_id: openai/gsm8k
+    config_name: main
+    split: test
+    max_samples: 1319
+
+  - name: humaneval_plus
+    tier: tier1
+    area: coding
+    modality: text
+    mode: hf_stream
+    repo_id: evalplus/humanevalplus
+    split: test
+    max_samples: 164
+
+  - name: ifeval
+    tier: tier1
+    area: chat_regression
+    modality: text
+    mode: hf_stream
+    repo_id: google/IFEval
+    split: train
+    max_samples: 541
+
+  - name: ocrbench
+    tier: tier1
+    area: vision_regression
+    modality: image_text
+    mode: hf_stream
+    repo_id: echo840/OCRBench
+    split: test
+    max_samples: 1000
+
+  - name: screenspot_v2
+    tier: tier1
+    area: gui_grounding
+    modality: image_text
+    mode: hf_files_or_stream
+    repo_id: OS-Copilot/ScreenSpot-v2
+    split: test
+    max_samples: 1300
+
+  - name: screenspot_pro
+    tier: tier1
+    area: gui_grounding
+    modality: image_text
+    mode: hf_files_or_stream
+    repo_id: likaixin/ScreenSpot-Pro
+    split: test
+    max_samples: 1600
+
+  - name: bfcl_v3
+    tier: tier1
+    area: tool_calling
+    modality: text
+    mode: hf_bfcl
+    repo_id: gorilla-llm/Berkeley-Function-Calling-Leaderboard
+    files:
+      - BFCL_v3_live_simple.json
+      - BFCL_v3_live_multiple.json
+      - BFCL_v3_live_irrelevance.json
+      - BFCL_v3_multi_turn_base.json
+      - BFCL_v3_multi_turn_miss_func.json
+      - BFCL_v3_multi_turn_miss_param.json
+      - possible_answer/BFCL_v3_live_simple.json
+      - possible_answer/BFCL_v3_live_multiple.json
+      - possible_answer/BFCL_v3_multi_turn_base.json
+      - possible_answer/BFCL_v3_multi_turn_miss_func.json
+      - possible_answer/BFCL_v3_multi_turn_miss_param.json
+
+  # =========================================================================
+  # Tier 2 — Full Evaluation Matrix (BF16)
+  # =========================================================================
+  - name: math500
+    tier: tier2
+    area: reasoning_depth
+    modality: text
+    mode: hf_stream
+    repo_id: HuggingFaceH4/MATH-500
+    split: test
+    max_samples: 500
+
+  - name: mbpp_plus
+    tier: tier2
+    area: coding
+    modality: text
+    mode: hf_stream
+    repo_id: evalplus/mbppplus
+    split: test
+    max_samples: 378
+
+  - name: bbh
+    tier: tier2
+    area: reasoning_depth
+    modality: text
+    mode: hf_stream
+    repo_id: openeval/BIG-Bench-Hard
+    split: test
+    max_samples: 500
+
+  - name: mmlu_pro
+    tier: tier2
+    area: knowledge_regression
+    modality: text
+    mode: hf_stream
+    repo_id: TIGER-Lab/MMLU-Pro
+    split: test
+    max_samples: 500
+
+  - name: mmstar
+    tier: tier2
+    area: vision_regression
+    modality: image_text
+    mode: hf_stream
+    repo_id: Lin-Chen/MMStar
+    split: val
+    max_samples: 1500
+
+  - name: docvqa
+    tier: tier2
+    area: vision_regression
+    modality: image_text
+    mode: hf_stream
+    repo_id: lmms-lab/DocVQA
+    config_name: DocVQA
+    split: validation
+    max_samples: 500
+
+  - name: osworld_g
+    tier: tier2
+    area: gui_grounding
+    modality: image_text
+    mode: hf_stream
+    repo_id: MMInstruction/OSWorld-G
+    split: test
+    max_samples: 600
+
+  - name: librispeech_clean
+    tier: tier2
+    area: audio_regression
+    modality: audio_text
+    mode: hf_stream
+    repo_id: openslr/librispeech_asr
+    config_name: clean
+    split: test
+    max_samples: 200

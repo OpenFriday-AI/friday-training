@@ -1,0 +1,172 @@
+# Milestone 1 Dataset Manifest — General Multimodal + Agentic SFT for LFM3-Omni-2B
+# Verified against Hugging Face Hub (all ungated, exact configs/splits/archives)
+# Target total: ~40,000 clean samples after dedup (~48,000 raw sampled)
+#
+# Mix ratios:
+#   35% Multi-Turn Tool Calling & Error Recovery (16,800 raw)
+#   25% Terminal / FileOps / Coding Trajectories  (12,000 raw)
+#   20% General Assistant & Reasoning Replay      ( 9,600 raw)
+#   20% Computer Use / GUI Grounding              ( 9,600 raw)
+
+seed: 42
+target_total_samples: 40000
+max_tokens: 8192
+output_dir: data/raw
+
+datasets:
+  # =========================================================================
+  # 1. Multi-Turn Tool Calling & Error Recovery (35% -> 16,800 raw)
+  # =========================================================================
+  - name: toolmind
+    mode: hf_stream
+    repo_id: Nanbeige/ToolMind
+    category: tool_calling
+    modality: text
+    split: graph_syn_datasets
+    max_samples: 7000
+    notes: "Turn-filtered multi-turn reasoning + tool calling across 20k+ tools"
+
+  - name: agentforge_multiturn
+    mode: hf_stream
+    repo_id: voxozi/agentforge-multiturn-toolcall
+    category: tool_calling
+    modality: text
+    split: train
+    max_samples: 4500
+    notes: "High-density error recovery (~30.5% failure/recovery branches)"
+
+  - name: tool_calls_multiturn
+    mode: hf_stream
+    repo_id: interstellarninja/tool-calls-multiturn
+    category: tool_calling
+    modality: text
+    split: train
+    max_samples: 2800
+    notes: "Multi-turn XML/<tools>-style dependent tool calls"
+
+  - name: xlam_60k
+    mode: hf_stream
+    repo_id: Salesforce/xlam-function-calling-60k
+    category: tool_calling
+    modality: text
+    split: train
+    max_samples: 1500
+    notes: "Strict JSON schema discipline & parallel calls (accepted gated repo)"
+
+  - name: hermes_fc_v1
+    mode: hf_stream
+    repo_id: NousResearch/hermes-function-calling-v1
+    category: tool_calling
+    modality: text
+    split: train
+    max_samples: 1000
+    notes: "Tool-call vs plain-chat boundary & abstention"
+
+  # =========================================================================
+  # 2. Terminal / FileOps / Coding Trajectories (25% -> 12,000 raw)
+  # =========================================================================
+  - name: terminalbench_trajectories
+    mode: hf_stream
+    repo_id: yoonholee/terminalbench-trajectories
+    category: terminal_coding
+    modality: text
+    split: train
+    max_samples: 4000
+    notes: "Pure Linux/CLI sysadmin, file ops, build tools, networking"
+
+  - name: swe_smith_trajectories
+    mode: hf_stream
+    repo_id: SWE-bench/SWE-smith-trajectories
+    category: terminal_coding
+    modality: text
+    split: tool
+    max_samples: 5000
+    notes: "End-to-end verified bash + repo editing + test execution traces"
+
+  - name: litecoder_terminal
+    mode: hf_stream
+    repo_id: Lite-Coder/LiteCoder-SFT-Terminal-preview
+    category: terminal_coding
+    modality: text
+    split: train
+    max_samples: 3000
+    notes: "Compact-model synthetic terminal/git/sysadmin trajectories"
+
+  # =========================================================================
+  # 3. General Assistant & Reasoning Replay (20% -> 9,600 raw)
+  # =========================================================================
+  - name: smoltalk2_think
+    mode: hf_stream
+    repo_id: HuggingFaceTB/smoltalk2
+    config_name: SFT
+    category: assistant_replay
+    modality: text
+    split: smoltalk_everyday_convs_reasoning_Qwen3_32B_think
+    max_samples: 2300
+    notes: "Compact reasoning (<think>) assistant conversations"
+
+  - name: smoltalk2_fast
+    mode: hf_stream
+    repo_id: HuggingFaceTB/smoltalk2
+    config_name: SFT
+    category: assistant_replay
+    modality: text
+    split: smoltalk_smollm3_everyday_conversations_no_think
+    max_samples: 2300
+    notes: "Concise direct (T=1 no-think) everyday assistant replay"
+
+  - name: tulu3_sft
+    mode: hf_stream
+    repo_id: allenai/tulu-3-sft-mixture
+    category: assistant_replay
+    modality: text
+    split: train
+    max_samples: 3000
+    notes: "Balanced instruction following, safety, and concise assistant chat"
+
+  - name: nemotron_math_think
+    mode: hf_stream
+    repo_id: nvidia/Llama-Nemotron-Post-Training-Dataset
+    config_name: SFT
+    category: assistant_replay
+    modality: text
+    split: math
+    max_samples: 2000
+    notes: "Concise math/logic <think> slices to exercise T=2/3 depth scaling"
+
+  # =========================================================================
+  # 4. Computer Use / GUI Grounding (20% -> 9,600 raw)
+  # =========================================================================
+  - name: groundcua
+    mode: hf_groundcua
+    repo_id: ServiceNow/GroundCUA
+    category: computer_use_gui
+    modality: image_text
+    files:
+      - instruction_tuning.tar.gz
+    max_samples: 4000
+    notes: "High-res desktop screenshots + human-verified UI bounding boxes across 87 apps"
+
+  - name: aguvis_stage2_web
+    mode: hf_files
+    repo_id: xlangai/aguvis-stage2
+    category: computer_use_gui
+    modality: image_text
+    files:
+      - mind2web-l3.json
+      - mind2web.zip
+      - miniwob-l3.json
+      - miniwob.zip
+    max_samples: 3200
+    notes: "Pure-vision multi-step web trajectories with L3 inner-monologue reasoning (~1.3 GB total)"
+
+  - name: os_atlas_linux
+    mode: hf_files
+    repo_id: OS-Copilot/OS-Atlas-data
+    category: computer_use_gui
+    modality: image_text
+    files:
+      - desktop_domain/linux_splited.json
+      - desktop_domain/linux_images.zip
+    max_samples: 2400
+    notes: "Pure Linux desktop GUI grounding (~3.1 GB archive)"

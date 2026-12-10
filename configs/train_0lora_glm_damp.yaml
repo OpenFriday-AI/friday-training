@@ -1,0 +1,53 @@
+# Run 1 (Primary): 0-LoRA Pure Recurrence + GLM-5.4 Damp Gate Bridge (L7-L14) + AdamW
+# All 24 base layers + vision/audio encoders remain 100% frozen (~4.04 MB BF16 adapter).
+seed: 42
+model_path: models/LFM3-Omni-2B
+output_dir: runs/train_0lora_glm_damp_adamw
+dtype: bfloat16
+gradient_checkpointing: true
+text_only: false
+
+loop:
+  loop_start: 7
+  loop_end: 15
+  default_loops: 2
+  max_loops: 3
+  bridge_type: glm_damp
+  bridge_bottleneck: 512
+  damp_init_bias: -2.0
+  use_lora: false
+  freeze_base: true
+
+data:
+  train_shards:
+    - data/processed/train/bucket_le_1k.parquet
+    - data/processed/train/bucket_1k_2k.parquet
+    - data/processed/train/bucket_2k_4k.parquet
+    - data/processed/train/bucket_4k_8k.parquet
+  val_shards:
+    - data/processed/val/val.parquet
+  max_length: 8192
+  max_val_samples: 256
+  num_workers: 4
+  bucket_batch_sizes:
+    le_1k: 4
+    1k_2k: 2
+    2k_4k: 1
+    4k_8k: 1
+
+optimizer:
+  name: adamw
+  lr: 3.0e-4
+  weight_decay: 0.01
+
+training:
+  epochs: 2
+  grad_accum_steps: 8
+  warmup_steps: 100
+  min_lr_ratio: 0.1
+  max_grad_norm: 1.0
+  train_depths: [2, 3]
+  eval_depths: [1, 2, 3]
+  log_every: 10
+  eval_every: 250
+  save_every: 250

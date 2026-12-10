@@ -1,0 +1,41 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+
+# Rust
+target/
+Cargo.lock
+
+# Heavy ML artifacts (never commit per AGENTS.md)
+models/
+data/
+checkpoints/
+runs/
+eval_runs/
+logs/
+wandb/
+*.safetensors
+*.gguf
+*.bin
+*.pt
+*.pth
+*.parquet
+*.arrow
+*.jsonl
+*.jsonl.zst
+
+# Secrets / local env
+.env
+.env.*
+
+# OS / Editor
+.DS_Store
+.vscode/
+.idea/

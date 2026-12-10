@@ -1,0 +1,21 @@
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    FRIDAY_HEADLESS=1 \
+    FRIDAY_SAVE_TRACES=verified_only
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    git \
+    ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN pip install --no-cache-dir \
+    "Pillow>=10.0.0" \
+    "pytest>=8.0" \
+    "openpyxl>=3.1.0" \
+    "requests>=2.31.0" \
+    && useradd -u 1000 -m -s /bin/bash friday
+
+WORKDIR /workspace/friday-loop-train
+ENTRYPOINT ["python3", "/workspace/friday-loop-train/scripts/run_friday_distill.py"]
