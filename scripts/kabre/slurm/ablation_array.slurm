@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #SBATCH --job-name=friday-ablation
 #SBATCH --partition=nukwa-long
-#SBATCH --array=0-5
+#SBATCH --array=0-5%2
 #SBATCH --exclude=nukwa-00.cnca,nukwa-01.cnca,nukwa-02.cnca,nukwa-03.cnca
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
@@ -23,11 +23,11 @@
 #   5: configs/train_loop_lora_glm_damp.yaml
 #
 # Usage:
-#   # Launch all 6 in parallel (up to 6 L40S nodes):
+#   # Launch all 6 (capped at 2 L40S nodes at a time):
 #   sbatch scripts/kabre/slurm/ablation_array.slurm
 #
-#   # Limit concurrency to 3 L40S nodes at a time (polite on shared cluster):
-#   sbatch --array=0-5%3 scripts/kabre/slurm/ablation_array.slurm
+#   # Or explicitly override concurrency (max 2 nodes on nukwa-wide):
+#   sbatch --array=0-5%2 scripts/kabre/slurm/ablation_array.slurm
 #
 #   # Resume a specific index (e.g. task 2):
 #   sbatch --array=2 --export=ALL,RESUME=1 scripts/kabre/slurm/ablation_array.slurm

@@ -17,7 +17,7 @@ Retrofit `LFM3-Omni-2B` with recurrent-depth loop adapters (`T=1 → 2 → 3`) t
 - **L40S Only:** Exclude V100s (`nukwa-00..03`, 32 GB RAM). Use `nukwa-l40s` (4h) for smoke/Tier-1, or `nukwa` (24h) / `nukwa-long` (48h) with `--exclude=nukwa-00.cnca,nukwa-01.cnca,nukwa-02.cnca,nukwa-03.cnca` + `--mem=64G`.
 - **Offline Compute:** Install/download on login node only. Jobs must export `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`, `USE_HUB_KERNELS=0`.
 - **RAM-Disk Staging:** Stage data/model into `/dev/shm/friday_${USER}_${JOB_TAG}` via `_common.sh` (with `trap` cleanup); write all outputs directly to `/work`.
-- **Smoke-First & Concurrency:** Pass `smoke.slurm` (50 steps) or `eval.slurm` (`LIMIT=10`) on `nukwa-l40s` before 48h runs. Cap arrays with `--array=0-5%3`.
+- **Smoke-First & Concurrency:** Pass `smoke.slurm` (50 steps) or `eval.slurm` (`LIMIT=10`) on `nukwa-l40s` before 48h runs. Cap arrays at 2 concurrent nodes (`--array=0-5%2`, `--array=0-2%2`).
 - **Lifecycle:** `pytest` → `sync.sh push-code` → `smoke.slurm` → `train.slurm` → `eval_depths_array.slurm` → `sync.sh pull-runs/pull-evals`.
 
 ## Modeling & Research Roadmap Discipline

@@ -26,8 +26,8 @@ sbatch scripts/kabre/slurm/smoke.slurm
 # Single full run (48h nukwa-long, L40S only; add RESUME=1 to resume)
 sbatch --export=ALL,CONFIG=configs/train_0lora_loopres.yaml scripts/kabre/slurm/train.slurm
 
-# 6-config ablation sweep (max 3 L40S nodes at once)
-sbatch --array=0-5%3 scripts/kabre/slurm/ablation_array.slurm
+# 6-config ablation sweep (max 2 L40S nodes at once)
+sbatch --array=0-5%2 scripts/kabre/slurm/ablation_array.slurm
 ```
 
 ## Benchmark Commands (15 Tier 1 + Tier 2 Benchmarks — Direct Batched)
@@ -41,7 +41,7 @@ sbatch -p nukwa-l40s --time=00:30:00 \
   --export=ALL,ADAPTER=runs/train_0lora_glm_damp_adamw/best_adapter,LOOP_STEPS_LIST="1,2,3",RUN_NAME=smoke_eval,LIMIT=20 \
   scripts/kabre/slurm/eval.slurm
 
-# Parallel 3-node Same-Weights Depth Audit (T=1, 2, 3 across 3 L40S nodes)
+# Depth-array audit (T=1, 2, 3, capped at 2 concurrent L40S nodes)
 sbatch --export=ALL,ADAPTER=runs/train_0lora_glm_damp_adamw/best_adapter,TAG=0lora_glm_damp \
   scripts/kabre/slurm/eval_depths_array.slurm
 

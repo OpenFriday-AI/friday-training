@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #SBATCH --job-name=friday-eval-depths
 #SBATCH --partition=nukwa-long
-#SBATCH --array=0-2
+#SBATCH --array=0-2%2
 #SBATCH --exclude=nukwa-00.cnca,nukwa-01.cnca,nukwa-02.cnca,nukwa-03.cnca
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
@@ -12,7 +12,7 @@
 #SBATCH --output=logs/eval_depths_%A_%a.out
 #SBATCH --error=logs/eval_depths_%A_%a.err
 #
-# Same-Weights Depth-Scaling Audit (T=1, T=2, T=3) in parallel across 3 Kabre L40S nodes!
+# Same-Weights Depth-Scaling Audit (T=1, T=2, T=3) capped at 2 concurrent Kabre L40S nodes!
 # Evaluates all 15 Tier 1 + Tier 2 benchmarks (or ONLY=...) for the exact same adapter.
 #
 # Array index mapping:
