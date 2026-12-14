@@ -37,7 +37,7 @@ def build_assistant_only_labels(
     labels = [-100] * n
     m = len(asst_start_ids)
     if m == 0:
-        return list(input_ids)
+        raise ValueError("Missing assistant token prefix would supervise non-assistant turns")
 
     i = 0
     while i <= n - m:

@@ -39,3 +39,10 @@ wandb/
 .DS_Store
 .vscode/
 .idea/
+
+# Track the assistant preprocessing entry point and its shared dataset helpers.
+!scripts/data/
+scripts/data/*
+!scripts/data/prepare_dataset.py
+!scripts/data/align_friday_prompts.py
+!scripts/data/audit_friday_tokens.py

@@ -10,6 +10,7 @@ Every dataset ingested by `rust_dataprep` MUST be normalized to this canonical i
 
 - **BOS:** `<|startoftext|>` (`id=124894`)
 - **EOS (turn end):** `<|im_end|>` (`id=124900`)
+- **Reasoning:** `<think>` (124901) and `</think>` (124902). Each is one token. Legacy `<thought>` and `</thought>` each encode as three ordinary pieces. Normalize leading legacy markup before rendering.
 - **PAD:** `<|pad|>` (`id=124893`)
 - **Vision markers:** `<|vision_start|><|image|><|vision_end|>` (`image_token_id=125030`)
 - **Video markers:** `<|vision_start|><|video|><|vision_end|>` (`video_token_id=125029`)
@@ -128,3 +129,30 @@ Each normalized sample stored before tokenization has the following fields:
    - `2k_4k`: `2049..4096` tokens
    - `4k_8k`: `4097..8192` tokens
    - Drop `> 8192` tokens for Milestone 1.
+
+
+## Offline token and label audit for Friday
+
+Use the tokenizer shipped with the exact local LFM3-Omni-2B checkpoint. Token IDs below are specific to that tokenizer. A spelling that displays correctly can still encode as several ordinary tokens.
+
+| Meaning | Opening text | ID | Closing text | ID |
+| --- | --- | ---: | --- | ---: |
+| ChatML turn | `<\|im_start\|>` | 124899 | `<\|im_end\|>` | 124900 |
+| Reasoning | `<think>` | 124901 | `</think>` | 124902 |
+| Available functions | `<tools>` | 125017 | `</tools>` | 125018 |
+| Assistant call | `<tool_call>` | 125019 | `</tool_call>` | 125020 |
+| Function | `<function=` | 125021 | `</function>` | 125022 |
+| Argument | `<parameter=` | 125023 | `</parameter>` | 125024 |
+| Tool observation | `<tool_response>` | 125025 | `</tool_response>` | 125026 |
+
+The opening function and argument tokens include the equals sign. The model supplies the name and closing angle bracket separately. The assistant header followed by the opening reasoning marker encodes as `[124899, 63514, 207, 124901]`. An immediate 124902 is the correct direct-answer path.
+
+### Checks before assistant SFT
+
+1. Keep the frozen study and earlier assistant shards intact. Build into a fresh directory using the commands in [Friday goals](friday_assistant_goals.md).
+2. Run `python -m scripts.data.audit_friday_tokens data/processed_friday_checked` from the training checkout. This is a local CPU check. It verifies the manifest inventory and hashes, re-encodes rendered text, compares structural token order, checks text-only token counts and checks each assistant prefix.
+3. Verify every output action against the structured call in the same assistant turn. One native function name and its parameter names must match the recorded call. Check each name against the available definitions and reject missing required or unknown arguments. A Python-style function inside a tool-call wrapper is invalid. A GUI action in the separate Python GUI mode remains valid.
+4. Check the loss mask with the real tokenizer in `tests/test_friday_alignment.py`. System definitions, user turns, tool observations and padding are context only. Supervise assistant reasoning delimiters, assistant calls, visible replies and their turn ends. An empty assistant prefix now raises an error rather than enabling loss over the entire conversation.
+5. Keep the rejection report with each build. Repair from source evidence, then rebuild and recheck. Avoid adding a schema invented from an individual target. Fixed historical coding schemas are only for offline coding trajectories.
+
+The audit checks syntax and declared argument names. It cannot establish whether the tools succeeded, a value has the intended meaning, or a prior observation is truthful. Image processor expansion and live tool retrieval require separate checks. For the next screenshot collection, keep each pre-action PC screenshot with the visible labels or coordinates, window dimensions, role, tools shown, action, observation and verified final state. Keep all frames of a task family in one split.
