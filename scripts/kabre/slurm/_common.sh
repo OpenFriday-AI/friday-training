@@ -3,7 +3,7 @@
 # Sourced by scripts/slurm/kabre_*.slurm.
 set -euo pipefail
 
-KABRE_USER="${KABRE_USER:-${USER:-nevargas}}"
+KABRE_USER="${KABRE_USER:-${USER}}"
 WORK_BASE="${WORK_BASE:-/work/${KABRE_USER}}"
 DATA_BASE="${DATA_BASE:-/data/${KABRE_USER}}"
 PROJECT_DIR="${WORK_BASE}/friday-loop-train"

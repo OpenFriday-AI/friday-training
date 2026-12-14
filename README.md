@@ -12,12 +12,12 @@
 
 ## Ecosystem Architecture
 
-This project is **Repo 2 of 3** in the local AI assistant stack (plus a planned Phase 2 ingestion service):
+This project is **Repo 2 of 4** in the [OpenFriday-AI](https://github.com/OpenFriday-AI) local AI assistant stack:
 
-1. **`OpenFriday` (`Jarvis/`)** — Offline-first multimodal desktop assistant harness (UI, wake word, specialist subagents, and real-world desktop evaluation suite).
-2. **`lfm3-loop-train` (this repo)** — High-speed Rust (`pyo3`) data curation/deduplication pipeline, SOTA teacher distillation, recurrent-depth loop adapter training, optimizer & gating ablations, and multi-depth (`T=1 / 2 / 3`, with/without LoopCD) evaluation.
-3. **`lfm3-rs`** — High-throughput async Rust (`tokio` + `axum` + `candle`/GGUF) inference server executing dynamic `T=1 / 2 / 3` looped LFM3 weights with per-loop virtual `ShortConv` + KV state caches and optional LoopCD decoding.
-4. **`friday-metrics-server` *(PENDING — Phase 2 / Launch)*** — Separate lightweight ingestion service to receive opt-in user telemetry, metrics, and chat trajectories once the product is launched (Phase 1 dev/evals read directly from `friday_harness`'s local `RunLedger` outputs).
+1. **[`OpenFriday`](https://github.com/OpenFriday-AI/OpenFriday)** — Offline-first multimodal desktop assistant harness (UI, wake word, specialist subagents, and real-world desktop evaluation suite).
+2. **`friday-loop-train` (this repo)** — High-speed Rust (`pyo3`) data curation/deduplication pipeline, SOTA teacher distillation, recurrent-depth loop adapter training, optimizer & gating ablations, and multi-depth (`T=1 / 2 / 3`, with/without LoopCD) evaluation.
+3. **[`friday-inference`](https://github.com/OpenFriday-AI/friday-inference)** (`lfm3-rs`) — High-throughput async Rust (`tokio` + `axum` + `candle`/GGUF) inference server executing dynamic `T=1 / 2 / 3` looped LFM3 weights with per-loop virtual `ShortConv` + KV state caches and optional LoopCD decoding.
+4. **[`friday-metrics-server`](https://github.com/OpenFriday-AI/friday-metrics-server)** — Lightweight opt-in telemetry ingestion API (`FastAPI` + SQLite WAL) and local `Streamlit` analytics dashboard over `friday_harness` `RunLedger` outputs.
 
 ---
 

@@ -8,8 +8,8 @@
 #SBATCH --gres=gpu:1
 #SBATCH --mem=96G
 #SBATCH --time=48:00:00
-#SBATCH --output=/work/nevargas/friday-loop-train/logs/eval_%j.out
-#SBATCH --error=/work/nevargas/friday-loop-train/logs/eval_%j.err
+#SBATCH --output=logs/eval_%j.out
+#SBATCH --error=logs/eval_%j.err
 #
 # High-throughput direct in-process batched 15-benchmark BF16 suite on a single Kabre L40S node.
 # Supports single-depth (LOOP_STEPS=2) or single-load sequential multi-depth sweeps
@@ -19,27 +19,27 @@
 # Usage:
 #   # 1. Single-node full T=1,2,3 sweep (loads model once, sweeps all 3 depths sequentially):
 #   sbatch --export=ALL,ADAPTER=runs/train_0lora_glm_damp_adamw/best_adapter,LOOP_STEPS_LIST="1,2,3",RUN_NAME=0lora_glm_damp \
-#     /work/nevargas/friday-loop-train/scripts/kabre/slurm/eval.slurm
+#     scripts/kabre/slurm/eval.slurm
 #
 #   # 2. Single depth (T=2) full 15 benchmarks:
 #   sbatch --export=ALL,ADAPTER=runs/train_0lora_glm_damp_adamw/best_adapter,LOOP_STEPS=2,RUN_NAME=glm_damp_t2 \
-#     /work/nevargas/friday-loop-train/scripts/kabre/slurm/eval.slurm
+#     scripts/kabre/slurm/eval.slurm
 #
 #   # 3. Fast Tier-1 only (7 benchmarks) on nukwa-l40s (4h) across T=1,2,3:
 #   sbatch -p nukwa-l40s --time=04:00:00 \
 #     --export=ALL,ADAPTER=runs/train_0lora_glm_damp_adamw/best_adapter,LOOP_STEPS_LIST="1,2,3",RUN_NAME=glm_damp_tier1,ONLY=gsm8k,humaneval_plus,ifeval,ocrbench,screenspot_v2,screenspot_pro,bfcl_v3 \
-#     /work/nevargas/friday-loop-train/scripts/kabre/slurm/eval.slurm
+#     scripts/kabre/slurm/eval.slurm
 #
 #   # 4. Quick smoke check (LIMIT=20 per benchmark on nukwa-l40s):
 #   sbatch -p nukwa-l40s --time=00:30:00 \
 #     --export=ALL,ADAPTER=runs/train_0lora_glm_damp_adamw/best_adapter,LOOP_STEPS_LIST="1,2,3",RUN_NAME=smoke_eval,LIMIT=20 \
-#     /work/nevargas/friday-loop-train/scripts/kabre/slurm/eval.slurm
+#     scripts/kabre/slurm/eval.slurm
 set -euo pipefail
 
 export STAGE_TRAIN_DATA=0
 export STAGE_MODEL_IN_SHM=1
 
-PROJECT_DIR="${WORK_BASE:-/work/${USER:-nevargas}}/friday-loop-train"
+PROJECT_DIR="${WORK_BASE:-/work/${USER}}/friday-loop-train"
 source "${PROJECT_DIR}/scripts/kabre/slurm/_common.sh"
 
 ADAPTER_REL="${ADAPTER:-}"

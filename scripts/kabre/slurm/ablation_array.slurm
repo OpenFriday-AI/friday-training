@@ -9,8 +9,8 @@
 #SBATCH --gres=gpu:1
 #SBATCH --mem=64G
 #SBATCH --time=48:00:00
-#SBATCH --output=/work/nevargas/friday-loop-train/logs/ablation_%A_%a.out
-#SBATCH --error=/work/nevargas/friday-loop-train/logs/ablation_%A_%a.err
+#SBATCH --output=logs/ablation_%A_%a.out
+#SBATCH --error=logs/ablation_%A_%a.err
 #
 # Slurm Job Array sweeping all 6 controlled ablation configs across Kabre's L40S nodes.
 #
@@ -24,13 +24,13 @@
 #
 # Usage:
 #   # Launch all 6 in parallel (up to 6 L40S nodes):
-#   sbatch /work/nevargas/friday-loop-train/scripts/kabre/slurm/ablation_array.slurm
+#   sbatch scripts/kabre/slurm/ablation_array.slurm
 #
 #   # Limit concurrency to 3 L40S nodes at a time (polite on shared cluster):
-#   sbatch --array=0-5%3 /work/nevargas/friday-loop-train/scripts/kabre/slurm/ablation_array.slurm
+#   sbatch --array=0-5%3 scripts/kabre/slurm/ablation_array.slurm
 #
 #   # Resume a specific index (e.g. task 2):
-#   sbatch --array=2 --export=ALL,RESUME=1 /work/nevargas/friday-loop-train/scripts/kabre/slurm/ablation_array.slurm
+#   sbatch --array=2 --export=ALL,RESUME=1 scripts/kabre/slurm/ablation_array.slurm
 set -euo pipefail
 
 CONFIGS=(
@@ -45,7 +45,7 @@ CONFIGS=(
 TASK_IDX="${SLURM_ARRAY_TASK_ID:-0}"
 CONFIG_REL="${CONFIGS[${TASK_IDX}]}"
 
-PROJECT_DIR="${WORK_BASE:-/work/${USER:-nevargas}}/friday-loop-train"
+PROJECT_DIR="${WORK_BASE:-/work/${USER}}/friday-loop-train"
 source "${PROJECT_DIR}/scripts/kabre/slurm/_common.sh"
 
 CONFIG_PATH="${PROJECT_DIR}/${CONFIG_REL}"

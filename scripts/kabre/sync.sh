@@ -19,10 +19,20 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LOCAL_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 
-KABRE_USER="${KABRE_USER:-nevargas}"
-KABRE_HOST="${KABRE_HOST:-${KABRE_USER}@kabre.cenat.ac.cr}"
-REMOTE_WORK="/work/${KABRE_USER}/friday-loop-train"
-REMOTE_DATA="/data/${KABRE_USER}/friday-loop-train"
+if [ -f "${LOCAL_ROOT}/.env" ]; then
+  set -a
+  # shellcheck disable=SC1091
+  source "${LOCAL_ROOT}/.env"
+  set +a
+fi
+
+KABRE_USER="${KABRE_USER:-${USER}}"
+if [ -z "${KABRE_HOST:-}" ]; then
+  echo "[ERROR] KABRE_HOST is not set. Define KABRE_USER and KABRE_HOST in .env (see .env.example)." >&2
+  exit 1
+fi
+REMOTE_WORK="${WORK_BASE:-/work/${KABRE_USER}}/friday-loop-train"
+REMOTE_DATA="${DATA_BASE:-/data/${KABRE_USER}}/friday-loop-train"
 
 cmd="${1:-help}"
 shift || true

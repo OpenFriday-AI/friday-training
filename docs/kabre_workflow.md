@@ -1,8 +1,9 @@
 # Kabré (CNCA) L40S Quick Reference
 
-## Hardware & Quotas (`nevargas`)
+## Hardware & Quotas
 - **Target:** 7× L40S (`nukwa-04..10`: 48 GB VRAM, 20 cores, 256 GB RAM). Exclude V100s (`nukwa-00..03`, 32 GB RAM).
-- **Storage:** `/home/nevargas` (10 GB — keep empty) · `/work/nevargas` (100 GB — code, venv, logs, `runs/`, `eval_runs/`) · `/data/nevargas` (100 GB — `models/`, `data/`, `benchmarks/`).
+- **Storage:** `/home/$USER` (10 GB — keep empty) · `/work/$USER` (100 GB — code, venv, logs, `runs/`, `eval_runs/`) · `/data/$USER` (100 GB — `models/`, `data/`, `benchmarks/`).
+- **Configuration:** Copy `.env.example` to `.env` and set `KABRE_USER` / `KABRE_HOST` before running `scripts/kabre/sync.sh`.
 - **Partitions:** `nukwa-l40s` (4h: smoke & Tier-1) · `nukwa` (24h) · `nukwa-long` (48h: full train, arrays, 15-benchmark evals).
 
 ## One-Time Setup
@@ -11,7 +12,7 @@
 bash scripts/kabre/sync.sh push-all
 
 # Kabré login node:
-cd /work/nevargas/friday-loop-train && bash scripts/kabre/setup.sh
+cd /work/$USER/friday-loop-train && bash scripts/kabre/setup.sh
 ```
 
 ## Training Commands
@@ -52,8 +53,8 @@ sbatch -p nukwa-l40s --time=04:00:00 \
 
 ## Monitor & Pull
 ```bash
-squeue -u nevargas                                    # Kabré queue
-tail -f /work/nevargas/friday-loop-train/logs/*.out   # Live logs
+squeue -u "$USER"                                     # Kabré queue
+tail -f /work/$USER/friday-loop-train/logs/*.out      # Live logs
 bash scripts/kabre/sync.sh pull-runs                  # Local: pull adapters + metrics
 bash scripts/kabre/sync.sh pull-evals                 # Local: pull benchmark scoreboards
 ```

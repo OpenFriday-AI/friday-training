@@ -24,6 +24,7 @@ import argparse
 import hashlib
 import json
 import math
+import os
 import random
 import re
 import time
@@ -1103,26 +1104,71 @@ def load_friday_distill_sources(base_dir: Path) -> list[dict[str, Any]]:
     return out
 
 
+def _read_dotenv_var(repo_root: Path, key: str) -> str | None:
+    """Read a single key from repo_root/.env without external dependencies."""
+    env_path = repo_root / ".env"
+    if not env_path.is_file():
+        return None
+    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        if k.strip() == key:
+            val = v.strip().strip('"').strip("'")
+            return val or None
+    return None
+
+
+def resolve_openfriday_dir(repo_root: Path | None = None) -> Path | None:
+    """Locate the OpenFriday checkout via OPENFRIDAY_DIR (.env/env), sibling dirs, or ~/OpenFriday."""
+    root = (repo_root or Path(__file__).resolve().parents[2]).resolve()
+    env_val = os.environ.get("OPENFRIDAY_DIR") or _read_dotenv_var(root, "OPENFRIDAY_DIR")
+    candidates: list[Path] = []
+    if env_val:
+        candidates.append(Path(env_val).expanduser())
+    candidates.extend([
+        root.parent / "OpenFriday",
+        Path.home() / "OpenFriday",
+        root.parent / "Jarvis",
+    ])
+    for cand in candidates:
+        if cand.is_dir():
+            return cand.resolve()
+    return None
+
+
 def load_eval_contamination_texts(workspace_root: Path, base_dir: Path | None = None) -> list[str]:
     eval_texts: list[str] = []
-    # 1. OpenFriday Jarvis held-out benchmarks
-    for rel in [
-        "Jarvis/scripts/daily_tasks_20.json",
-        "Jarvis/scripts/daily_tasks_generalization.json",
-        "Jarvis/scripts/daily_tasks_v2.json",
-    ]:
-        p = workspace_root / rel
-        if not p.exists():
-            continue
-        data = json.loads(p.read_text(encoding="utf-8"))
-        items = data if isinstance(data, list) else data.get("tasks", [])
-        for it in items:
-            if isinstance(it, dict):
-                for k in ("prompt", "goal", "instruction", "query", "description", "task"):
-                    if isinstance(it.get(k), str) and it[k].strip():
-                        eval_texts.append(it[k].strip())
-            elif isinstance(it, str):
-                eval_texts.append(it.strip())
+    # 1. OpenFriday held-out benchmarks
+    openfriday_dir = resolve_openfriday_dir(base_dir)
+    search_roots: list[Path] = []
+    if openfriday_dir is not None:
+        search_roots.append(openfriday_dir)
+    for fallback in (workspace_root / "OpenFriday", workspace_root / "Jarvis"):
+        if fallback.is_dir() and fallback.resolve() not in [r.resolve() for r in search_roots]:
+            search_roots.append(fallback)
+
+    seen_files: set[Path] = set()
+    for of_root in search_roots:
+        for rel in (
+            "scripts/daily_tasks_20.json",
+            "scripts/daily_tasks_generalization.json",
+            "scripts/daily_tasks_v2.json",
+        ):
+            p = (of_root / rel).resolve()
+            if p in seen_files or not p.exists():
+                continue
+            seen_files.add(p)
+            data = json.loads(p.read_text(encoding="utf-8"))
+            items = data if isinstance(data, list) else data.get("tasks", [])
+            for it in items:
+                if isinstance(it, dict):
+                    for k in ("prompt", "goal", "instruction", "query", "description", "task"):
+                        if isinstance(it.get(k), str) and it[k].strip():
+                            eval_texts.append(it[k].strip())
+                elif isinstance(it, str):
+                    eval_texts.append(it.strip())
 
     # 2. All 15 public benchmarks in data/benchmarks/{tier1,tier2}/
     bench_root = (base_dir or Path.cwd()) / "data" / "benchmarks"

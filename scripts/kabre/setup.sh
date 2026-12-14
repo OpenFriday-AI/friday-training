@@ -3,11 +3,11 @@
 # Keeps /home/$USER (10 GB quota) clean by storing venv & caches in /work and data/models in /data.
 #
 # Usage (on Kabre login node):
-#   cd /work/nevargas/friday-loop-train
+#   cd /work/$USER/friday-loop-train
 #   bash scripts/kabre/setup.sh
 set -euo pipefail
 
-KABRE_USER="${KABRE_USER:-${USER:-nevargas}}"
+KABRE_USER="${KABRE_USER:-${USER}}"
 WORK_BASE="${WORK_BASE:-/work/${KABRE_USER}}"
 DATA_BASE="${DATA_BASE:-/data/${KABRE_USER}}"
 PROJECT_DIR="${WORK_BASE}/friday-loop-train"

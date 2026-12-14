@@ -15,12 +15,27 @@ import rust_dataprep
 from transformers import AutoTokenizer
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT.parent / "Jarvis"))
+sys.path.insert(0, str(ROOT))
+from scripts.data.audit_friday_tokens import check_row, check_tokenizer
+from scripts.data.prepare_dataset import (
+    MAX_TOKENS,
+    dedup_key_text,
+    fit_within_max_tokens,
+    load_eval_contamination_texts,
+    resolve_openfriday_dir,
+)
+
+OPENFRIDAY_DIR = resolve_openfriday_dir(ROOT)
+if OPENFRIDAY_DIR is None:
+    raise RuntimeError(
+        "Could not locate the OpenFriday repository. "
+        "Set OPENFRIDAY_DIR in your environment or .env (see .env.example), "
+        "or clone OpenFriday alongside friday-loop-train or in ~/OpenFriday."
+    )
+sys.path.insert(0, str(OPENFRIDAY_DIR))
 from friday_harness.prompt import FRIDAY_CORE, get_action_schema
 from friday_harness.role_prompts import load_role_prompt
 from friday_harness.subagents import SubAgentRegistry, SubAgentRunner, specialist_system
-from scripts.data.audit_friday_tokens import check_row, check_tokenizer
-from scripts.data.prepare_dataset import MAX_TOKENS, dedup_key_text, fit_within_max_tokens, load_eval_contamination_texts
 
 SOURCE = "friday_harness/tinsel_alpha"
 REGISTRY = SubAgentRegistry()

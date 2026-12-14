@@ -7,8 +7,8 @@
 #SBATCH --gres=gpu:1
 #SBATCH --mem=64G
 #SBATCH --time=00:45:00
-#SBATCH --output=/work/nevargas/friday-loop-train/logs/smoke_%j.out
-#SBATCH --error=/work/nevargas/friday-loop-train/logs/smoke_%j.err
+#SBATCH --output=logs/smoke_%j.out
+#SBATCH --error=logs/smoke_%j.err
 #
 # Quick 50-step smoke test on nukwa-l40s (4h max queue) to verify:
 #   - L40S GPU (48 GB VRAM, BF16) + CUDA driver compatibility
@@ -16,10 +16,10 @@
 #   - End-to-end multimodal DataLoader throughput & atomic checkpointing
 #
 # Usage:
-#   sbatch /work/nevargas/friday-loop-train/scripts/kabre/slurm/smoke.slurm
+#   sbatch scripts/kabre/slurm/smoke.slurm
 set -euo pipefail
 
-PROJECT_DIR="${WORK_BASE:-/work/${USER:-nevargas}}/friday-loop-train"
+PROJECT_DIR="${WORK_BASE:-/work/${USER}}/friday-loop-train"
 source "${PROJECT_DIR}/scripts/kabre/slurm/_common.sh"
 
 CONFIG_REL="${CONFIG:-configs/train_0lora_gated.yaml}"

@@ -8,8 +8,8 @@
 #SBATCH --gres=gpu:1
 #SBATCH --mem=64G
 #SBATCH --time=48:00:00
-#SBATCH --output=/work/nevargas/friday-loop-train/logs/train_%j.out
-#SBATCH --error=/work/nevargas/friday-loop-train/logs/train_%j.err
+#SBATCH --output=logs/train_%j.out
+#SBATCH --error=logs/train_%j.err
 #
 # Full L40S training job on nukwa-long (48h). Excludes V100 nodes (nukwa-00..03) and
 # requests 64G RAM so Slurm strictly schedules onto the 256 GB L40S nodes (nukwa-04..10).
@@ -17,18 +17,18 @@
 # Usage:
 #   # Launch a run (48h nukwa-long):
 #   sbatch --export=ALL,CONFIG=configs/train_0lora_gated.yaml \
-#     /work/nevargas/friday-loop-train/scripts/kabre/slurm/train.slurm
+#     scripts/kabre/slurm/train.slurm
 #
 #   # Launch on 24h nukwa partition instead:
 #   sbatch -p nukwa --time=24:00:00 --export=ALL,CONFIG=configs/train_0lora_gated.yaml \
-#     /work/nevargas/friday-loop-train/scripts/kabre/slurm/train.slurm
+#     scripts/kabre/slurm/train.slurm
 #
 #   # Resume an interrupted run:
 #   sbatch --export=ALL,CONFIG=configs/train_0lora_gated.yaml,RESUME=1 \
-#     /work/nevargas/friday-loop-train/scripts/kabre/slurm/train.slurm
+#     scripts/kabre/slurm/train.slurm
 set -euo pipefail
 
-PROJECT_DIR="${WORK_BASE:-/work/${USER:-nevargas}}/friday-loop-train"
+PROJECT_DIR="${WORK_BASE:-/work/${USER}}/friday-loop-train"
 source "${PROJECT_DIR}/scripts/kabre/slurm/_common.sh"
 
 CONFIG_REL="${CONFIG:-configs/train_0lora_gated.yaml}"
