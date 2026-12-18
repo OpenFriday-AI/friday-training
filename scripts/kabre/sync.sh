@@ -27,10 +27,13 @@ if [ -f "${LOCAL_ROOT}/.env" ]; then
 fi
 
 KABRE_USER="${KABRE_USER:-${USER}}"
+KABRE_PORT="${KABRE_PORT:-22022}"
 if [ -z "${KABRE_HOST:-}" ]; then
   echo "[ERROR] KABRE_HOST is not set. Define KABRE_USER and KABRE_HOST in .env (see .env.example)." >&2
   exit 1
 fi
+SSH_CMD=(ssh -p "${KABRE_PORT}")
+RSYNC_SSH="ssh -p ${KABRE_PORT}"
 REMOTE_WORK="${WORK_BASE:-/work/${KABRE_USER}}/friday-loop-train"
 REMOTE_DATA="${DATA_BASE:-/data/${KABRE_USER}}/friday-loop-train"
 
@@ -38,13 +41,13 @@ cmd="${1:-help}"
 shift || true
 
 ensure_remote_dirs() {
-  ssh "${KABRE_HOST}" "mkdir -p ${REMOTE_WORK}/logs ${REMOTE_WORK}/runs ${REMOTE_WORK}/eval_runs ${REMOTE_DATA}/data ${REMOTE_DATA}/models"
+  "${SSH_CMD[@]}" "${KABRE_HOST}" "mkdir -p ${REMOTE_WORK}/logs ${REMOTE_WORK}/runs ${REMOTE_WORK}/eval_runs ${REMOTE_DATA}/data ${REMOTE_DATA}/models"
 }
 
 push_code() {
   echo "=== Syncing code, configs, scripts, evals, tests -> ${KABRE_HOST}:${REMOTE_WORK} ==="
   ensure_remote_dirs
-  rsync -avP --delete \
+  rsync -avP --delete -e "${RSYNC_SSH}" \
     --exclude '__pycache__/' \
     --exclude '*.pyc' \
     --exclude '.pytest_cache/' \
@@ -59,12 +62,12 @@ push_code() {
 push_data() {
   echo "=== Syncing data/processed + images.tar -> ${KABRE_HOST}:${REMOTE_DATA} ==="
   ensure_remote_dirs
-  rsync -avP \
+  rsync -avP -e "${RSYNC_SSH}" \
     "${LOCAL_ROOT}/data/processed" \
     "${KABRE_HOST}:${REMOTE_DATA}/data/"
 
   if [ -f "${LOCAL_ROOT}/data/modal_bundle/images.tar" ]; then
-    rsync -avP \
+    rsync -avP -e "${RSYNC_SSH}" \
       "${LOCAL_ROOT}/data/modal_bundle/images.tar" \
       "${KABRE_HOST}:${REMOTE_DATA}/images.tar"
   else
@@ -76,7 +79,7 @@ push_data() {
 push_benchmarks() {
   echo "=== Syncing data/benchmarks (~7.0 GB) -> ${KABRE_HOST}:${REMOTE_DATA}/data/benchmarks/ ==="
   ensure_remote_dirs
-  rsync -avP \
+  rsync -avP -e "${RSYNC_SSH}" \
     "${LOCAL_ROOT}/data/benchmarks" \
     "${KABRE_HOST}:${REMOTE_DATA}/data/"
 }
@@ -84,7 +87,7 @@ push_benchmarks() {
 push_model() {
   echo "=== Syncing models/LFM3-Omni-2B (~4.2 GB) -> ${KABRE_HOST}:${REMOTE_DATA}/models/ ==="
   ensure_remote_dirs
-  rsync -avP \
+  rsync -avP -e "${RSYNC_SSH}" \
     "${LOCAL_ROOT}/models/LFM3-Omni-2B" \
     "${KABRE_HOST}:${REMOTE_DATA}/models/"
 }
@@ -92,7 +95,7 @@ push_model() {
 push_runs() {
   echo "=== Syncing local adapters (runs/*/best_adapter + metrics) -> ${KABRE_HOST}:${REMOTE_WORK}/runs/ ==="
   ensure_remote_dirs
-  rsync -avP \
+  rsync -avP -e "${RSYNC_SSH}" \
     --exclude 'latest_ckpt/' \
     --exclude '.tmp_*' \
     --exclude '.old_*' \
@@ -107,9 +110,9 @@ pull_runs() {
   mkdir -p "${LOCAL_ROOT}/runs"
   echo "=== Pulling runs from ${KABRE_HOST}:${REMOTE_WORK}/runs/ -> ${LOCAL_ROOT}/runs/ ==="
   if [ "${include_ckpt}" -eq 1 ]; then
-    rsync -avP "${KABRE_HOST}:${REMOTE_WORK}/runs/" "${LOCAL_ROOT}/runs/"
+    rsync -avP -e "${RSYNC_SSH}" "${KABRE_HOST}:${REMOTE_WORK}/runs/" "${LOCAL_ROOT}/runs/"
   else
-    rsync -avP \
+    rsync -avP -e "${RSYNC_SSH}" \
       --exclude 'latest_ckpt/' \
       --exclude '.tmp_*' \
       --exclude '.old_*' \
@@ -120,7 +123,7 @@ pull_runs() {
 pull_evals() {
   mkdir -p "${LOCAL_ROOT}/eval_runs"
   echo "=== Pulling eval_runs from ${KABRE_HOST}:${REMOTE_WORK}/eval_runs/ -> ${LOCAL_ROOT}/eval_runs/ ==="
-  rsync -avP "${KABRE_HOST}:${REMOTE_WORK}/eval_runs/" "${LOCAL_ROOT}/eval_runs/"
+  rsync -avP -e "${RSYNC_SSH}" "${KABRE_HOST}:${REMOTE_WORK}/eval_runs/" "${LOCAL_ROOT}/eval_runs/"
 }
 
 case "${cmd}" in
@@ -148,6 +151,7 @@ Commands:
 
 Environment overrides:
   KABRE_HOST=${KABRE_HOST}
+  KABRE_PORT=${KABRE_PORT}
   KABRE_USER=${KABRE_USER}
 EOF
     ;;
