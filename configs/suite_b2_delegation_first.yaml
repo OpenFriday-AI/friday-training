@@ -1,0 +1,54 @@
+# Experiment Suite B2 — Delegation-First SFT Treatment (Kabre L40S)
+# Reference: RESEARCH_AND_EXPERIMENTS.md Section 4 (Suite B) & Section 5
+#
+# Treatment condition: reallocates 2B parameter capacity away from encyclopedic
+# trivia toward search-first factual delegation, honest offline abstention,
+# Core 24 + MCP computer-use & stale-frame recovery, and concise spoken
+# Friday Mode + [INTERRUPTED] barge-in turns.
+# Paired against `suite_b1_knowledge_heavy.yaml` under identical seed (42),
+# context budget (32,768), and rust_dataprep 12-gram decontamination.
+
+experiment_id: suite_b2_delegation_first
+role: treatment
+seed: 42
+model_id: LiquidAI/LFM3-Omni-2B
+max_context_tokens: 32768
+effective_train_max_tokens: 8192
+tool_profile: core
+audio_alignment_gate:
+  benchmark: librispeech_clean
+  min_accuracy: 0.965
+decontamination:
+  exact_sha256: true
+  minhash_ngram: 5
+  minhash_threshold: 0.85
+  eval_ngram: 12
+  eval_suites:
+    - data/benchmarks/tier1
+    - data/benchmarks/tier2
+    - data/benchmarks/jarvis
+    - data/benchmarks/sealed
+
+mixture_weights:
+  # Minimal encyclopedic trivia — keep only concise instruction-following replay
+  assistant_replay_general_qa: 0.10
+  # Core-24 + MCP computer-use & stale-frame recovery (Pillar 3 + GUI grounding)
+  stage3_pillar3_computer_use_recovery: 0.22
+  computer_use_gui: 0.16
+  # Search-first factual delegation (Pillar 1)
+  stage3_pillar1_search_delegation: 0.18
+  # Honest offline abstention & helpful local next steps (Pillar 2)
+  stage3_pillar2_honest_abstention: 0.10
+  # Concise spoken Friday Mode & [INTERRUPTED] barge-in (Pillar 4)
+  stage3_pillar4_friday_mode_spoken: 0.10
+  # Terminal / coding & general tool composition
+  terminal_coding: 0.08
+  tool_calling_general: 0.04
+  # Verified opt-in telemetry flywheel trajectories (from friday-metrics-server)
+  telemetry_verified_opt_in: 0.02
+
+sources:
+  base_processed_dir: data/processed
+  stage3_processed_dir: data/processed_stage3_v1
+  telemetry_export_jsonl: data/raw/telemetry_verified.jsonl
+  output_dir: data/processed_suite_b2

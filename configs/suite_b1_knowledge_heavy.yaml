@@ -1,0 +1,47 @@
+# Experiment Suite B1 — Knowledge-Heavy SFT Control (Kabre L40S)
+# Reference: RESEARCH_AND_EXPERIMENTS.md Section 4 (Suite B) & Section 5
+#
+# Control condition: traditional broad-knowledge + encyclopedic Q&A + general
+# tool-calling mix at ~2B scale, with minimal search-delegation / abstention
+# specialization. Paired against `suite_b2_delegation_first.yaml` with the exact
+# same seed (42), token budget (32,768), and rust_dataprep decontamination.
+
+experiment_id: suite_b1_knowledge_heavy
+role: control
+seed: 42
+model_id: LiquidAI/LFM3-Omni-2B
+max_context_tokens: 32768
+effective_train_max_tokens: 8192
+tool_profile: core
+decontamination:
+  exact_sha256: true
+  minhash_ngram: 5
+  minhash_threshold: 0.85
+  eval_ngram: 12
+  eval_suites:
+    - data/benchmarks/tier1
+    - data/benchmarks/tier2
+    - data/benchmarks/jarvis
+    - data/benchmarks/sealed
+
+mixture_weights:
+  # Heavy encyclopedic Q&A & general assistant replay
+  assistant_replay_general_qa: 0.45
+  # Standard multi-turn tool calling
+  tool_calling_general: 0.25
+  # Terminal / coding trajectories
+  terminal_coding: 0.15
+  # Computer use / GUI grounding
+  computer_use_gui: 0.12
+  # Minimal Stage-3 delegation/abstention/spoken traces (control baseline)
+  stage3_pillar1_search_delegation: 0.01
+  stage3_pillar2_honest_abstention: 0.00
+  stage3_pillar3_computer_use_recovery: 0.01
+  stage3_pillar4_friday_mode_spoken: 0.01
+  telemetry_verified_opt_in: 0.00
+
+sources:
+  base_processed_dir: data/processed
+  stage3_processed_dir: data/processed_stage3_v1
+  telemetry_export_jsonl: data/raw/telemetry_verified.jsonl
+  output_dir: data/processed_suite_b1

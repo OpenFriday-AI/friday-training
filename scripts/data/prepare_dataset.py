@@ -1170,10 +1170,10 @@ def load_eval_contamination_texts(workspace_root: Path, base_dir: Path | None = 
                 elif isinstance(it, str):
                     eval_texts.append(it.strip())
 
-    # 2. All 15 public benchmarks in data/benchmarks/{tier1,tier2}/
+    # 2. All 15 public benchmarks + jarvis + sealed RQ2/RQ3 eval suites in data/benchmarks/
     bench_root = (base_dir or Path.cwd()) / "data" / "benchmarks"
     if bench_root.is_dir():
-        for tier in ("tier1", "tier2"):
+        for tier in ("tier1", "tier2", "jarvis", "sealed"):
             tdir = bench_root / tier
             if not tdir.is_dir():
                 continue
@@ -1183,11 +1183,20 @@ def load_eval_contamination_texts(workspace_root: Path, base_dir: Path | None = 
                         rows = [json.loads(l) for l in fp.read_text(encoding="utf-8").splitlines() if l.strip()]
                     else:
                         raw = json.loads(fp.read_text(encoding="utf-8"))
-                        rows = raw if isinstance(raw, list) else (raw.get("data") or raw.get("examples") or [])
+                        if isinstance(raw, list):
+                            rows = raw
+                        else:
+                            rows = (
+                                raw.get("data")
+                                or raw.get("examples")
+                                or raw.get("items")
+                                or raw.get("tasks")
+                                or []
+                            )
                     for it in rows:
                         if not isinstance(it, dict):
                             continue
-                        for k in ("prompt", "question", "problem", "instruction", "input", "query", "text"):
+                        for k in ("prompt", "question", "problem", "instruction", "input", "query", "text", "goal", "description"):
                             val = it.get(k)
                             if isinstance(val, str) and len(val.strip()) >= 20:
                                 eval_texts.append(val.strip())
