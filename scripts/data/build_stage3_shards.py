@@ -35,10 +35,17 @@ from scripts.data.prepare_dataset import (  # noqa: E402
     load_eval_contamination_texts,
 )
 
+from scripts.data.docked_plan import PLAN_CATEGORY  # noqa: E402
+from scripts.data.planner_records import planner_record, request_key  # noqa: E402
+
 MAX_CONTEXT_TOKENS = 32_768
 
 
 def _render_record(rec: dict[str, Any], tokenizer: Any) -> dict[str, Any] | None:
+    if rec.get("category") == PLAN_CATEGORY and ("request" in rec or "goals" in rec):
+        if set(rec) != {"category", "request", "goals"}:
+            raise ValueError("Expected only category, request and goals")
+        rec = planner_record(rec["request"], rec["goals"])
     messages = rec.get("messages") or []
     tools = rec.get("tools") or []
     if not messages or not any(m.get("role") == "assistant" for m in messages):
@@ -51,6 +58,12 @@ def _render_record(rec: dict[str, Any], tokenizer: Any) -> dict[str, Any] | None
         add_generation_prompt=False,
         preserve_thinking=True,
     )
+    if rec.get("category") == PLAN_CATEGORY:
+        prefix = tokenizer.apply_chat_template(
+            messages[:-1], tokenize=False, add_generation_prompt=True, enable_thinking=False,
+        )
+        if not rendered.startswith(prefix) or len(tokenizer.encode(rendered[len(prefix):], add_special_tokens=False)) > 96:
+            raise ValueError("Planner target exceeds generation budget or prefix mismatch")
     token_ids = tokenizer.encode(rendered, add_special_tokens=False)
     token_count = len(token_ids)
     if token_count > MAX_CONTEXT_TOKENS:
@@ -94,6 +107,7 @@ def build_stage3_shards(
             raw_records.append(json.loads(line))
 
     rendered_rows: list[dict[str, Any]] = []
+    targets: dict[str, str] = {}
     dropped_over_budget_or_invalid = 0
     for rec in raw_records:
         try:
@@ -103,11 +117,18 @@ def build_stage3_shards(
         if row is None:
             dropped_over_budget_or_invalid += 1
         else:
+            if row["category"] == PLAN_CATEGORY:
+                messages = json.loads(row["messages_json"])
+                key = request_key(messages[1]["content"])
+                target = messages[2]["content"]
+                if targets.setdefault(key, target) != target:
+                    raise ValueError(f"Conflicting planner targets for record {row['id']}")
             rendered_rows.append(row)
 
     # 1. Exact SHA-256 deduplication via rust_dataprep
     texts = [
-        dedup_key_text({"messages": json.loads(r["messages_json"]), "images": []})
+        dedup_key_text({"messages": json.loads(r["messages_json"])[1 if r["category"] == PLAN_CATEGORY else 0:],
+                        "images": []})
         for r in rendered_rows
     ]
     exact_keep = rust_dataprep.exact_dedup_indices(texts)

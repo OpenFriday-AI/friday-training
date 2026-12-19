@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Sealed RQ3 Evaluation Harness — Core 24 + MCP vs. Legacy 89 Desktop Generalization.
+Sealed RQ3 Evaluation Harness — Core 24 + MCP vs. Legacy 90 Desktop Generalization.
 
 Deterministically evaluates tool-profile efficiency, schema compliance,
 tool-selection accuracy, and stale-frame recovery across `daily_tasks_20_v2`
@@ -37,18 +37,27 @@ def load_profile_tool_names(profile: str) -> set[str]:
         )
         return {s["name"] for s in schemas}
 
-    # Legacy profile loaded directly from OpenFriday ToolRegistry(profile="legacy")
-    from scripts.data.prepare_dataset import resolve_openfriday_dir
-
-    of_dir = resolve_openfriday_dir(ROOT)
-    if of_dir is None:
-        raise RuntimeError("OpenFriday repository not found.")
-    if str(of_dir) not in sys.path:
-        sys.path.insert(0, str(of_dir))
-    from friday_harness.tool_registry import ToolRegistry
-
-    reg = ToolRegistry(profile="legacy")
-    return set(reg.list_names())
+    if profile != "legacy":
+        raise ValueError(f"Unknown profile: {profile}")
+    # Frozen from OpenFriday 0368f94, friday_harness/prompt.py:get_action_schema.
+    # The live registry no longer ships this historical comparison profile.
+    return set("""
+        add_meeting add_todo backup_files bash check_bank_balance check_documentation
+        check_email check_schedule checkout_order click compare_prices complete_todo
+        create_file create_folder create_presentation create_spreadsheet delete_spam double_click
+        download_package draft_email draft_report drag edit_file edit_image
+        empty_trash find_documents find_files focus_window get_web_content git_commit
+        git_push git_status hotkey install_package join_video_call launch_game
+        list_files list_notes list_todos login_account lookup_password_entry lookup_tutorial
+        move move_file move_to_trash open_app open_communication_channel open_discord
+        open_file open_folder open_slack open_spotify open_teams open_url
+        open_whatsapp open_youtube organize_downloads organize_files pause_media pay_bill
+        play_ambient_sound play_local_media play_media play_podcast press_key quick_answer
+        read_email read_file read_news read_spreadsheet rename_file review_document
+        right_click run_system_update scroll search search_package search_text
+        send_chat_message send_email set_reminder set_timer sort_email take_note
+        take_screenshot type_text update_spreadsheet verify_audio_playback wait write_file
+    """.split())
 
 
 def evaluate_rq3_suite(
@@ -121,7 +130,7 @@ def _deterministic_profile_runner(task: dict[str, Any], available: set[str]) -> 
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Run sealed RQ3 Desktop Generalization comparison (Core 24 + MCP vs Legacy 89)"
+        description="Run sealed RQ3 Desktop Generalization comparison (Core 24 + MCP vs Legacy 90)"
     )
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()

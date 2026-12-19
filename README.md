@@ -5,6 +5,8 @@
 [![Model: LFM3-1.7B / Omni-2B](https://img.shields.io/badge/Backbone-LiquidAI%20LFM3%20(24L%20Tri--Hybrid)-blueviolet.svg)](https://huggingface.co/LiquidAI)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
+For Stage 3 planner data, follow the [Docked planner v1 collection and audit guide](docs/docked_plan_v1.md). The locked JSONL category is `docked_plan_v1`.
+
 > **lfm3-loop-train** is the data curation, distillation, and recurrent-depth training repository for the **OpenFriday** ecosystem.  
 > It retrofits a lightweight (~5–15 MB) **recurrent-depth loop adapter** (testing **0-LoRA pure recurrence** alongside optional per-pass LoRA) onto LiquidAI's 24-layer tri-hybrid **LFM3** backbone—trading modest test-time compute for deeper reasoning and 4-bit quantization resilience while keeping RAM/VRAM footprint constant for local laptops.
 

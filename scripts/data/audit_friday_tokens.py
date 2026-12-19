@@ -10,6 +10,10 @@ import pyarrow.parquet as pq
 from tokenizers import Tokenizer
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from scripts.data.planner_records import validate_planner_row  # noqa: E402
+
 PAIRS = [("<think>", "</think>"), ("<tools>", "</tools>"),
          ("<tool_call>", "</tool_call>"), ("<function=", "</function>"),
          ("<parameter=", "</parameter>"), ("<tool_response>", "</tool_response>")]
@@ -48,6 +52,7 @@ def check_row(row):
             raise ValueError("tool observation boundary")
     turns = text.split(ASSISTANT)[1:]
     messages = json.loads(row["messages_json"])
+    validate_planner_row(row, messages)
     targets = [m for m in messages if m["role"] == "assistant"]
     if not turns or len(turns) != len(targets):
         raise ValueError("assistant count")

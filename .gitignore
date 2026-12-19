@@ -48,5 +48,7 @@ scripts/data/*
 !scripts/data/align_friday_prompts.py
 !scripts/data/audit_friday_tokens.py
 !scripts/data/v3_harness_contract.py
+!scripts/data/docked_plan.py
+!scripts/data/planner_records.py
 !scripts/data/generate_stage3_trajectories.py
 !scripts/data/build_stage3_shards.py
