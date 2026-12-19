@@ -45,7 +45,6 @@ wandb/
 !scripts/data/
 scripts/data/*
 !scripts/data/prepare_dataset.py
-!scripts/data/align_friday_prompts.py
 !scripts/data/audit_friday_tokens.py
 !scripts/data/v3_harness_contract.py
 !scripts/data/docked_plan.py
