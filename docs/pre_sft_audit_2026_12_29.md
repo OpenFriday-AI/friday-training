@@ -117,27 +117,31 @@ From `runs/train_0lora_glm_damp_adamw/metrics.jsonl` (step `5176`):
 
 ## End-of-Day Wrap-Up: Procedural v4 Expansion & Final Audits (2026-12-29)
 
-### 1. Pool Expansion & Rebuild (`data/processed_v4_procedural/`)
+### 1. Pool Expansion, Microbatch/Highlight Fix & Rebuild (`data/processed_v4_procedural/`)
 Expanded `_OFFLINE_TOPICS` (`4 → 48`), `_SEARCH_TOPICS` (`4 → 36`), `_MEM_PREFS` (`4 → 36`), `_LOCAL_DOC_TOPICS` (`4 → 32`), `_URLS` (`4 → 20`), `_KEY_COMBOS` (`8 → 14`), `_TYPE_PHRASES` (`8 → 24`), `_OLD_FILES` (`6 → 16`), `_APPS` (`8 → 16`), planner `songs`/`files`/`topics`/`_BARE_PRONOUN_AMBIGUOUS` (`7 → 45`, removed artificial `({i})` suffixes), and Friday Mode steering/abstention/safety pools (`scripts/data/generate_v4_procedural.py`).
 
-- **Build:** `5,702` raw → `5,318` exact-dedup → **`5,223` clean** (`4,455` train / `768` val), **`0` drops**, **`0` `tinsel_alpha`**, **`0` fake planner suffixes**, **`0` `<think>` leaks in Friday Mode**, **`0` missing images**.
-- **Modality / Buckets:** `image_text: 3,250`, `text: 1,973` · `le_1k: 547`, `1k_2k: 1,234`, `2k_4k: 3,442` (`0` `bucket_None`).
-- **Token Audit (`audit_friday_tokens.py`):** `{'rows': 5223, 'assistant_turns': 6752, 'calls': 5821} []` (**0 errors**).
-- **Category Counts (before → after pool expansion):**
+Also fixed two Track 2 bugs caught during end-of-day spot-check:
+- **Microbatch target filter:** Tightened `input_cands` to strictly match editable text inputs (`search box/bar/field`, `input box/field`, `text box/field`, `address/url/location bar`, `name/description/comment field`) and reject non-input chrome (`navigation/menu/title/status/control bar`, `button`, `icon`, `menu`, `link`). Previously **`91/250` (`36.4%`)** microbatches paired `type_text` with Help menus, title bars, gift icons, or snapshot buttons; now **`bad_mb = 0/62`**.
+- **Highlight label trimming:** `_extract_label()` now strips trailing purpose clauses (`to access...`) and trims on word boundaries instead of slicing mid-phrase (e.g. `'minimize the 7-Zip window'` instead of `'minimize the 7-Zip window to the'`).
+
+- **Build:** `5,514` raw → `5,130` exact-dedup → **`5,029` clean** (`4,285` train / `744` val), **`0` drops**, **`0` `tinsel_alpha`**, **`0` fake planner suffixes**, **`0` `<think>` leaks in Friday Mode**, **`0` missing images**, **`bad_sha = []`** (all 6 Parquet SHA-256 checksums verified).
+- **Modality / Buckets:** `image_text: 3,062`, `text: 1,967` · `le_1k: 547`, `1k_2k: 1,208`, `2k_4k: 3,274` (`0` `bucket_None`).
+- **Token Audit (`audit_friday_tokens.py`):** `{'rows': 5029, 'assistant_turns': 6554, 'calls': 5247} []` (**0 errors**).
+- **Category Counts (initial → final):**
   - `knowledge_delegation_abstention`: `8 → 158`
-  - `knowledge_delegation_search`: `94 → 311`
+  - `knowledge_delegation_search`: `94 → 309`
   - `docked_plan_v1`: `127 → 266`
-  - `friday_mode_v4_spoken_barge_in`: `70 → 216`
+  - `friday_mode_v4_spoken_barge_in`: `70 → 214`
   - `docked_core24_ops`: `391 → 427`
-  - `docked_core24_contrastive`: `275 → 275`
+  - `docked_core24_contrastive`: `275 → 273`
   - `friday_mode_v4_mechanics`: `320 → 320`
-  - `friday_mode_v4_microbatch`: `250 → 250`
+  - `friday_mode_v4_microbatch`: `250 (91 bogus) → 62 (0 bogus)`
   - `friday_mode_v4_highlight`: `600 → 600`
   - `friday_mode_v4_grounding`: `2,400 → 2,400`
 - **Intentionally absent (not hallucinated):** `drag` in Friday Mode (`0`), audio rows (`0`), delta-frame pairs (`0`), and Docked `click`/`search` inside procedural track (covered in `processed_friday_v3`).
 
 ### 2. Full Cross-Repo Test Verification
-- **`friday-loop-train`:** `pytest -q` → **`72 passed, 108 warnings in 39.77s`**
+- **`friday-loop-train`:** `pytest -q` → **`72 passed, 108 warnings in 39.77s`** (re-ran `test_v4_procedural.py` after Track 2 fix → **`1 passed in 6.62s`**)
 - **`OpenFriday`:** `FRIDAY_HEADLESS=1 QT_QPA_PLATFORM=offscreen test_venv/bin/pytest -q tests/ Interface/tests/` → **`414 passed in 36.05s`**
 - **`friday-metrics-server`:** `.venv/bin/pytest -q tests/` → **`11 passed, 1 warning in 1.04s`**
 
@@ -145,17 +149,23 @@ Expanded `_OFFLINE_TOPICS` (`4 → 48`), `_SEARCH_TOPICS` (`4 → 36`), `_MEM_PR
 
 | Dataset | Train / Val | `12-gram` hits | `10-gram` hits | `8-gram` hits | Train/Val Image Overlap |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `data/processed_v4_procedural` | 4,455 / 768 | **0** | **0** | `2` (`v4_rewrapped/ServiceNow/GroundCUA`) | **0** |
-| `data/processed_friday_v3` | 36,646 / 1,141 | **0** | `12` (`Llama-Nemotron#math`: 9, `tulu-3`: 1, `xlam`: 1, `hermes`: 1) | `1,290` (`tulu3_sft` abstention: 1,129, `Llama-Nemotron#math`: 53, `GroundCUA`: 41, `tulu-3`: 25, `ToolMind`: 13) | **`177`** |
+| `data/processed_v4_procedural` *(pre-microbatch fix)* | 4,455 / 768 | **0** | **0** | `2` (benign `GroundCUA` phrasing) | **0** |
+| `data/processed_friday_v3` | 36,646 / 1,141 | **0** | **`12`** *(2 confirmed leaks!)* | `1,290` (`tulu3_sft` abstention: 1,129, `Llama-Nemotron#math`: 53, `GroundCUA`: 41, `tulu-3`: 25, `ToolMind`: 13) | **`177`** |
+
+**Manually inspected `10-gram` / `8-gram` hits:**
+- **Confirmed real leaks in `data/processed_friday_v3` (MUST drop before Stage 3 SFT):**
+  - `nemotron_math_448` (`nvidia/Llama-Nemotron-Post-Training-Dataset#math`): matches **`MATH500`** verbatim (`"a regular hexagon can be divided into six equilateral triangles"`).
+  - `tulu3_sft_ai2-adapt-dev/evol_codealpaca_heval_decontaminated_50518` (`allenai/tulu-3-sft-mixture`): contains **`HumanEval get_positive`** (`"1 2 4 5 6 2 5 6 get positive"`) despite its `"decontaminated"` dataset name.
+  - Also review borderline math/tool matches: `nemotron_math_1324`, `nemotron_math_977`, `nemotron_math_1067`, `nemotron_math_1903`, `nemotron_math_337`, `nemotron_math_1425`, `xlam_75`, `hermes_f6734c2b-5d60-4d50-bd0a-3494259bde36` (`nemotron_math_1345`/`1666` matched benign `"0 1 2 3 4 5 6 7 8 9"`).
+- **Verified benign in `data/processed_v4_procedural`:** Both `8-gram` hits are generic spatial phrases (`"text at the top left corner of the"`, `"located in the top right corner of the"`).
 
 ### 4. Follow-Up Audit Checklist (Contamination & Potential Bugs)
-1. **Fix `processed_friday_v3` train/val image overlap (`177`) before combining into `v4` / `Suite B2`:** Re-group the combined dataset split by **both** `image_path` (all images in `images_json`) and `group_id` so multiple element clicks from the same screenshot never span train and val.
-2. **Persist `group_id` and `mode` columns in Parquet shards (`build_stage3_shards.py`):** Currently both fields are used before export and omitted from the Parquet schema (`has_group_id=False`), which blocks automated post-build group-leakage audits and Option B per-mode filtering.
-3. **Inspect sub-12-gram overlaps:**
-   - Manually inspect the `12` `10-gram` hits in `data/processed_friday_v3` (especially the `9` `nvidia/Llama-Nemotron-Post-Training-Dataset#math` rows — likely GSM8K/MATH500 wording vs genuine leak) and the `2` `8-gram` hits in `v4_rewrapped/ServiceNow/GroundCUA`.
-   - Spot-check the `53` `math` and `41` `GroundCUA` `8-gram` hits (the `1,129` `tool_abstention#tulu3_sft` hits are very likely shared boilerplate phrases, verify with a sample).
-4. **Add semantic / image-perceptual decontamination:** Add perceptual hash (dHash / pHash) comparison between training GUI screenshots (`GroundCUA` / `OS-Atlas` / `Mind2Web` / `MiniWoB`) and eval screenshots (`ScreenSpot-v2`, `ScreenSpot-Pro`, `OSWorld-G`), plus normalized/embedding similarity checks for paraphrased math/tool/Spanish prompts.
-5. **Known minor code/validator items to audit next:**
+1. **Drop confirmed `10-gram` eval leaks & fix `processed_friday_v3` train/val image overlap (`177`) before combining into `v4` / `Suite B2`:** Switch decontamination default from `12-gram` to `10-gram` (with manual review of generic digit/schema hits), drop `nemotron_math_448` and `evol_codealpaca_heval_decontaminated_50518` (and review the 8 borderline hits), and re-group the combined dataset split by **both** `image_path` (all images in `images_json`) and `group_id` so multiple element clicks from the same screenshot never span train and val.
+2. **Fix `v4_procedural` `train/val` prompt repeats (`31` observed pre-rebuild) & EN/ES code-switching:** Remove `:{i}` from `group_id` on recycled template families (`_APPS`, `_MEM_PREFS`, `_LOCAL_DOC_TOPICS`) so identical user prompts stay in the same split; translate `knowledge_delegation_search` / `memory_search` / `local_doc_search` answers/queries when `lang == "es"` (currently Spanish wrapper + English topic/answer).
+3. **Persist `group_id` and `mode` columns in Parquet shards (`build_stage3_shards.py`):** Currently both fields are used before export and omitted from the Parquet schema (`has_group_id=False`), which blocks automated post-build group-leakage audits and Option B per-mode filtering.
+4. **Spot-check remaining `8-gram` hits in `data/processed_friday_v3`:** Specifically inspect the `53` `Llama-Nemotron#math` and `41` `GroundCUA` hits (plus sample the `1,129` `tool_abstention#tulu3_sft` hits).
+5. **Add semantic / image-perceptual decontamination:** Add perceptual hash (dHash / pHash) comparison between training GUI screenshots (`GroundCUA` / `OS-Atlas` / `Mind2Web` / `MiniWoB`) and eval screenshots (`ScreenSpot-v2`, `ScreenSpot-Pro`, `OSWorld-G`), plus normalized/embedding similarity checks for paraphrased math/tool/Spanish prompts.
+6. **Known minor code/validator items to audit next:**
    - `prepare_dataset.py`: `_parse_json_or_jsonl` wraps unknown dicts as `[raw]` and warns on corrupt files instead of failing loudly.
    - `v4_friday_mode_contract.py`: Only type/range-checks `x, y, to_x, to_y`; extend validation to `text`, `clicks`, `seconds`, `key`, and `label`.
    - `generate_stage3_trajectories.py`: `--mode teacher` (disabled unless `ALLOW_TEACHER_API=1`) still carries the legacy Pillar 4 prompt.

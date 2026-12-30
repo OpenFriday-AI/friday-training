@@ -1042,8 +1042,20 @@ def _extract_label(user_text: str) -> str:
     m = re.search(r"['\"]([^'\"]{1,36})['\"]", user_text)
     if m:
         return m.group(1).strip()
-    cleaned = re.sub(r"^(?:click|tap|press|select)\s+(?:on\s+)?(?:the\s+)?", "", user_text.strip(), flags=re.I)
-    return cleaned.split(".")[0][:32].strip() or "target"
+    cleaned = re.sub(
+        r"^(?:click|tap|press|select|open|activate)\s+(?:on\s+)?(?:the\s+)?",
+        "",
+        user_text.strip(),
+        flags=re.I,
+    )
+    cleaned = cleaned.split(".")[0].split(",")[0].strip()
+    # Strip trailing infinitive / purpose clauses like "to access..." or "in order to..."
+    cleaned = re.sub(r"\s+(?:to|in order to|for|located in|inside the)\b.*$", "", cleaned, flags=re.I).strip()
+    if len(cleaned) > 36:
+        cut = cleaned[:36].rsplit(" ", 1)[0].strip()
+        cleaned = cut or cleaned[:36].strip()
+    cleaned = re.sub(r"\s+(?:the|a|an|to|of|in|on|at|for|with|and|or)$", "", cleaned, flags=re.I).strip()
+    return cleaned or "target"
 
 
 def generate_track2_real_gui_v4(
@@ -1149,10 +1161,29 @@ def generate_track2_real_gui_v4(
             "messages": built["messages"],
         })
 
-    # 2C. Real input-box micro-batches (`click` -> `type_text` -> `press_key('enter')`)
+    # 2C. Real editable text-input micro-batches (`click` -> `type_text` -> `press_key('enter')`)
+    # Strictly exclude menu/title/navigation/status/tool/control bars, buttons, icons, and links.
+    _TEXT_INPUT_RE = re.compile(
+        r"\b("
+        r"search\s+(?:box|bar|field|input)|"
+        r"input\s+(?:box|field)|"
+        r"text\s*(?:box|field|input|area)|"
+        r"(?:address|url|location)\s+bar|"
+        r"query\s+(?:box|field|bar)|"
+        r"(?:comment|description|message|name|title|filter|find)\s+(?:box|field|input)|"
+        r"edit\s*box|entry\s*(?:box|field)"
+        r")\b",
+        re.I,
+    )
+    _NON_INPUT_RE = re.compile(
+        r"\b(button|icon|checkbox|toggle|switch|tab\b|menu\s+(?:bar|option|item)|dropdown|slider|"
+        r"scroll\s*bar|progress\s+bar|title\s+bar|navigation\s+bar|status\s+bar|tool\s*bar|"
+        r"side\s*bar|control\s+bar|link\b|logo\b|avatar\b)\b",
+        re.I,
+    )
     input_cands = [
         c for c in candidates
-        if re.search(r"\b(search|input|text ?box|field|bar|type|enter)\b", c["text"], re.I)
+        if _TEXT_INPUT_RE.search(c["text"]) and not _NON_INPUT_RE.search(c["text"])
     ]
     for cand in input_cands[:microbatch_rows]:
         app = _app_from_img_path(cand["img"])
