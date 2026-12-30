@@ -88,6 +88,29 @@ We treat every architectural choice as a hypothesis to validate empirically on L
 
 ---
 
+## Metrics & KPI Evaluation
+
+[`evals/summarize_metrics.py`](evals/summarize_metrics.py) is the primary KPI comparison tool for checking whether a model, loop adapter, or quantization change is actually improving. It aggregates `metrics.json` records emitted by OpenFriday's `RunLedger` across `(model_id, adapter_id, loop_depth, quantization)`.
+
+```bash
+# Scan OpenFriday's OS-native RunLedger dir + ./eval_runs
+python3 evals/summarize_metrics.py
+
+# Compare specific run folders (Markdown or machine-readable JSON)
+python3 evals/summarize_metrics.py --runs-dir eval_runs/baseline_bf16 eval_runs/loop_t2
+python3 evals/summarize_metrics.py --runs-dir eval_runs --json
+```
+
+Key KPIs reported per group:
+- **Completion %:** Overall plus per-track (`CU %`, `Coding %`, `Other %`).
+- **Completed-run tokens (`med/p90`):** `In`, `Cache`, **`Reason` (thinking tokens)**, `Out`, and `Total` (incomplete runs are excluded so timeouts never skew token medians).
+- **Tool reliability:** `CU/Code/Other` call totals, plus `tool_errors`, `tool_retries`, and `schema_parse_errors` in `--json` mode.
+- **Speed & failure modes:** Median wall-clock latency (`Med Lat (s)`), median decode throughput (`Med tok/s`), and counted `failure_reason` breakdown.
+
+Full schema, platform default paths, and checkpoint-comparison guidance: **[docs/metrics.md](docs/metrics.md)**.
+
+---
+
 ## Target Repository Layout
 
 ```text
@@ -96,6 +119,7 @@ lfm3-loop-train/
 ├── README.md
 ├── docs/
 │   ├── lfm3_schema.md         # Locked canonical LFM3-Omni-2B ChatML + multimodal schema
+│   ├── metrics.md             # KPI comparison guide & RunLedger metrics.json schema
 │   └── milestone1_status.md   # Milestone 1 completed/pending tracker & design decisions
 ├── configs/
 │   └── dataset_manifest.yaml  # Verified 15-source Milestone 1 manifest (seed=42)
@@ -110,7 +134,7 @@ lfm3-loop-train/
 │   ├── optimizers.py          # AdamW / Grokfast / Muon factory
 │   ├── train.py               # Single-GPU training loop (gradient checkpointing, BF16)
 │   └── export.py              # Adapter safetensors + GGUF conversion helpers
-├── evals/                     # Automated eval runners (OpenFriday tasks + coding/math/GUI)
+├── evals/                     # Automated eval runners & KPI aggregator (`summarize_metrics.py`)
 └── tests/                     # Unit tests (rust_dataprep, cache isolation, loop equivalence)
 ```
 
