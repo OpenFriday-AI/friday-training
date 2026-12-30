@@ -43,8 +43,15 @@ def check_row(row):
         raise ValueError("legacy tag")
     if text.count("<|im_start|>") != text.count("<|im_end|>"):
         raise ValueError("ChatML turn count")
+    has_system = text.startswith("<|startoftext|><|im_start|>system\n")
+    non_system_text = text.partition("<|im_end|>")[2] if has_system else text
     for start, end in PAIRS:
-        if text.count(start) != text.count(end):
+        # System prompts (e.g. Friday Mode v4) may mention `<think>` or `<tool_call>`
+        # literally in prose rules. Keep `<tools>`, `<tool_response>`, `<function=`,
+        # and `<parameter=` checked across the ENTIRE text so corrupt/injected system
+        # prompts can never smuggle unbalanced structural delimiters past the audit.
+        target_text = non_system_text if start in ("<think>", "<tool_call>") else text
+        if target_text.count(start) != target_text.count(end):
             raise ValueError("unbalanced "+start)
     for part in text.split("<|im_start|>tool\n")[1:]:
         observation = part.partition("<|im_end|>")[0]
@@ -98,13 +105,19 @@ def audit(folder):
     tokenizer = Tokenizer.from_file(str(ROOT/"models/LFM3-Omni-2B/tokenizer.json"))
     check_tokenizer(tokenizer)
     manifest = json.loads((folder/"dataset_report.json").read_text())
+    if "sha256" in manifest:
+        expected_hashes = manifest["sha256"]
+    elif "shards" in manifest:
+        expected_hashes = {rel: meta["sha256"] for rel, meta in manifest["shards"].items()}
+    else:
+        raise ValueError("Manifest missing sha256 or shards inventory")
     counts, errors = collections.Counter(), collections.Counter()
     files = sorted(folder.glob("*/*.parquet"))
-    if not files or {str(p.relative_to(folder)) for p in files} != set(manifest["sha256"]):
+    if not files or {str(p.relative_to(folder)) for p in files} != set(expected_hashes):
         raise ValueError("Shard inventory mismatch")
     for path in files:
         print("Checking", path.relative_to(folder), flush=True)
-        if hashlib.sha256(path.read_bytes()).hexdigest() != manifest["sha256"][str(path.relative_to(folder))]:
+        if hashlib.sha256(path.read_bytes()).hexdigest() != expected_hashes[str(path.relative_to(folder))]:
             raise ValueError("Shard hash mismatch: "+path.name)
         for batch in pq.ParquetFile(path).iter_batches(batch_size=256):
             rows = batch.to_pylist()

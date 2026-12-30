@@ -5,7 +5,6 @@
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
-#SBATCH --gres=gpu:1
 #SBATCH --mem=96G
 #SBATCH --time=48:00:00
 #SBATCH --output=logs/eval_%j.out
@@ -16,24 +15,23 @@
 # (LOOP_STEPS_LIST=1,2,3) with zero HTTP/JPEG/Base64 overhead, length-sorted batching,
 # active-row cache compaction, and /dev/shm RAM-disk staging.
 #
-# Usage:
+# Usage (pass env vars BEFORE sbatch so Slurm --export doesn't split on commas):
 #   # 1. Single-node full T=1,2,3 sweep (loads model once, sweeps all 3 depths sequentially):
-#   sbatch --export=ALL,ADAPTER=runs/train_0lora_glm_damp_adamw/best_adapter,LOOP_STEPS_LIST="1,2,3",RUN_NAME=0lora_glm_damp \
-#     scripts/kabre/slurm/eval.slurm
+#   ADAPTER=runs/train_0lora_glm_damp_adamw/best_adapter LOOP_STEPS_LIST="1,2,3" RUN_NAME=0lora_glm_damp \
+#     sbatch scripts/kabre/slurm/eval.slurm
 #
 #   # 2. Single depth (T=2) full 15 benchmarks:
-#   sbatch --export=ALL,ADAPTER=runs/train_0lora_glm_damp_adamw/best_adapter,LOOP_STEPS=2,RUN_NAME=glm_damp_t2 \
-#     scripts/kabre/slurm/eval.slurm
+#   ADAPTER=runs/train_0lora_glm_damp_adamw/best_adapter LOOP_STEPS=2 RUN_NAME=glm_damp_t2 \
+#     sbatch scripts/kabre/slurm/eval.slurm
 #
 #   # 3. Fast Tier-1 only (7 benchmarks) on nukwa-l40s (4h) across T=1,2,3:
-#   sbatch -p nukwa-l40s --time=04:00:00 \
-#     --export=ALL,ADAPTER=runs/train_0lora_glm_damp_adamw/best_adapter,LOOP_STEPS_LIST="1,2,3",RUN_NAME=glm_damp_tier1,ONLY=gsm8k,humaneval_plus,ifeval,ocrbench,screenspot_v2,screenspot_pro,bfcl_v3 \
-#     scripts/kabre/slurm/eval.slurm
+#   ADAPTER=runs/train_0lora_glm_damp_adamw/best_adapter LOOP_STEPS_LIST="1,2,3" RUN_NAME=glm_damp_tier1 \
+#     ONLY=gsm8k,humaneval_plus,ifeval,ocrbench,screenspot_v2,screenspot_pro,bfcl_v3 \
+#     sbatch -p nukwa-l40s --time=04:00:00 scripts/kabre/slurm/eval.slurm
 #
 #   # 4. Quick smoke check (LIMIT=20 per benchmark on nukwa-l40s):
-#   sbatch -p nukwa-l40s --time=00:30:00 \
-#     --export=ALL,ADAPTER=runs/train_0lora_glm_damp_adamw/best_adapter,LOOP_STEPS_LIST="1,2,3",RUN_NAME=smoke_eval,LIMIT=20 \
-#     scripts/kabre/slurm/eval.slurm
+#   ADAPTER=runs/train_0lora_glm_damp_adamw/best_adapter LOOP_STEPS_LIST="1,2,3" RUN_NAME=smoke_eval LIMIT=20 \
+#     sbatch -p nukwa-l40s --time=00:30:00 scripts/kabre/slurm/eval.slurm
 set -euo pipefail
 
 export STAGE_TRAIN_DATA=0

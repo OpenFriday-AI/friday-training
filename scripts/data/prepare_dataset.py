@@ -1138,9 +1138,53 @@ def resolve_openfriday_dir(repo_root: Path | None = None) -> Path | None:
     return None
 
 
+def _extract_prompt_strings(obj: Any, out: list[str], *, min_len: int = 8) -> None:
+    """Recursively collect user/prompt/instruction strings from benchmark JSON records."""
+    if isinstance(obj, str):
+        s = obj.strip()
+        if len(s) >= min_len:
+            out.append(s)
+        return
+    if isinstance(obj, list):
+        for item in obj:
+            if isinstance(item, dict) and item.get("role") in ("user", "human"):
+                _extract_prompt_strings(item.get("content"), out, min_len=min_len)
+            elif isinstance(item, list):
+                _extract_prompt_strings(item, out, min_len=min_len)
+            elif isinstance(item, str):
+                _extract_prompt_strings(item, out, min_len=min_len)
+        return
+    if isinstance(obj, dict):
+        for k in ("prompt", "question", "problem", "instruction", "input", "query", "text", "goal", "description", "task"):
+            val = obj.get(k)
+            if val is not None:
+                _extract_prompt_strings(val, out, min_len=min_len)
+
+
+def _parse_json_or_jsonl(fp: Path) -> list[Any]:
+    """Parse standard JSON or JSONL (including `.json` files stored as JSONL like BFCL v3)."""
+    text = fp.read_text(encoding="utf-8")
+    if not text.strip():
+        return []
+    if fp.suffix == ".jsonl":
+        return [json.loads(line) for line in text.splitlines() if line.strip()]
+    try:
+        raw = json.loads(text)
+    except json.JSONDecodeError:
+        return [json.loads(line) for line in text.splitlines() if line.strip()]
+    if isinstance(raw, list):
+        return raw
+    if isinstance(raw, dict):
+        for key in ("data", "examples", "items", "tasks"):
+            if isinstance(raw.get(key), list):
+                return raw[key]
+        return [raw]
+    return []
+
+
 def load_eval_contamination_texts(workspace_root: Path, base_dir: Path | None = None) -> list[str]:
     eval_texts: list[str] = []
-    # 1. OpenFriday held-out benchmarks
+    # 1. OpenFriday held-out benchmarks (if present alongside data/benchmarks/)
     openfriday_dir = resolve_openfriday_dir(base_dir)
     search_roots: list[Path] = []
     if openfriday_dir is not None:
@@ -1160,15 +1204,8 @@ def load_eval_contamination_texts(workspace_root: Path, base_dir: Path | None = 
             if p in seen_files or not p.exists():
                 continue
             seen_files.add(p)
-            data = json.loads(p.read_text(encoding="utf-8"))
-            items = data if isinstance(data, list) else data.get("tasks", [])
-            for it in items:
-                if isinstance(it, dict):
-                    for k in ("prompt", "goal", "instruction", "query", "description", "task"):
-                        if isinstance(it.get(k), str) and it[k].strip():
-                            eval_texts.append(it[k].strip())
-                elif isinstance(it, str):
-                    eval_texts.append(it.strip())
+            for it in _parse_json_or_jsonl(p):
+                _extract_prompt_strings(it, eval_texts, min_len=8)
 
     # 2. All 15 public benchmarks + jarvis + sealed RQ2/RQ3 eval suites in data/benchmarks/
     bench_root = (base_dir or Path.cwd()) / "data" / "benchmarks"
@@ -1177,38 +1214,41 @@ def load_eval_contamination_texts(workspace_root: Path, base_dir: Path | None = 
             tdir = bench_root / tier
             if not tdir.is_dir():
                 continue
-            for fp in sorted(tdir.rglob("*.json*")):
+            for fp in sorted(tdir.rglob("*")):
+                if not fp.is_file():
+                    continue
+                if fp.suffix not in (".json", ".jsonl"):
+                    continue
+                if fp.name == "metadata.json" or ".cache" in fp.parts or "possible_answer" in fp.parts:
+                    continue
                 try:
-                    if fp.suffix == ".jsonl":
-                        rows = [json.loads(l) for l in fp.read_text(encoding="utf-8").splitlines() if l.strip()]
-                    else:
-                        raw = json.loads(fp.read_text(encoding="utf-8"))
-                        if isinstance(raw, list):
-                            rows = raw
-                        else:
-                            rows = (
-                                raw.get("data")
-                                or raw.get("examples")
-                                or raw.get("items")
-                                or raw.get("tasks")
-                                or []
-                            )
+                    rows = _parse_json_or_jsonl(fp)
                     for it in rows:
                         if not isinstance(it, dict):
                             continue
-                        for k in ("prompt", "question", "problem", "instruction", "input", "query", "text", "goal", "description"):
-                            val = it.get(k)
-                            if isinstance(val, str) and len(val.strip()) >= 20:
-                                eval_texts.append(val.strip())
-                except Exception:
+                        # Unwrap nested BBH-style `{"canary": ..., "examples": [...]}` records
+                        if isinstance(it.get("examples"), list):
+                            for ex in it["examples"]:
+                                _extract_prompt_strings(ex, eval_texts, min_len=8)
+                            continue
+                        _extract_prompt_strings(it, eval_texts, min_len=8)
+                except Exception as exc:
+                    print(f"[decontam][warn] Failed to parse {fp}: {exc}", flush=True)
                     continue
-    return eval_texts
+    # Deduplicate while preserving deterministic order
+    return list(dict.fromkeys(eval_texts))
 
 
-def dedup_key_text(rec: dict[str, Any]) -> str:
-    """Build canonical text string for exact/MinHash dedup & contamination checks."""
+def dedup_key_text(rec: dict[str, Any], *, include_system: bool = False) -> str:
+    """Build canonical text string for exact/MinHash dedup & contamination checks.
+
+    Drops boilerplate `system` messages by default so shared harness prompts do not
+    inflate MinHash Jaccard similarity on short trajectories.
+    """
     parts = []
     for m in rec["messages"]:
+        if not include_system and m.get("role") == "system":
+            continue
         c = m.get("content")
         if isinstance(c, list):
             c_str = " ".join(
@@ -1219,7 +1259,7 @@ def dedup_key_text(rec: dict[str, Any]) -> str:
         if m.get("tool_calls"):
             c_str += " " + json.dumps(m["tool_calls"], sort_keys=True, ensure_ascii=False)
         parts.append(f"{m['role']}:{c_str}")
-    if rec["images"]:
+    if rec.get("images"):
         parts.append("imgs:" + ",".join(rec["images"]))
     return "\n".join(parts)
 

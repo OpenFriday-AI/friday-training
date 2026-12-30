@@ -78,10 +78,16 @@ class GrokfastAdamW(Optimizer):
         return self.base_opt.step(closure=closure)
 
     def state_dict(self) -> Dict:
+        ema_by_pos: Dict[Tuple[int, int], torch.Tensor] = {}
+        for g_idx, group in enumerate(self.base_opt.param_groups):
+            for p_idx, p in enumerate(group["params"]):
+                if id(p) in self._ema:
+                    ema_by_pos[(g_idx, p_idx)] = self._ema[id(p)].detach().cpu()
         return {
             "base_opt": self.base_opt.state_dict(),
             "alpha": self.alpha,
             "lamb": self.lamb,
+            "ema": ema_by_pos,
         }
 
     def load_state_dict(self, state_dict: Dict) -> None:
@@ -89,6 +95,14 @@ class GrokfastAdamW(Optimizer):
         self.alpha = float(state_dict.get("alpha", self.alpha))
         self.lamb = float(state_dict.get("lamb", self.lamb))
         self._ema.clear()
+        saved_ema = state_dict.get("ema") or {}
+        for (g_idx, p_idx), t in saved_ema.items():
+            if g_idx < len(self.base_opt.param_groups):
+                params = self.base_opt.param_groups[g_idx]["params"]
+                if p_idx < len(params):
+                    p = params[p_idx]
+                    if tuple(t.shape) == tuple(p.shape):
+                        self._ema[id(p)] = t.to(device=p.device, dtype=p.dtype)
 
 
 def _newton_schulz_5(G: torch.Tensor, steps: int = 5, eps: float = 1e-7) -> torch.Tensor:
@@ -183,6 +197,26 @@ class MuonWithAuxAdamW(Optimizer):
         if self.aux_opt is not None:
             self.aux_opt.step()
         return loss
+
+    def state_dict(self) -> Dict:
+        return {
+            "muon": super().state_dict(),
+            "aux_opt": self.aux_opt.state_dict() if self.aux_opt is not None else None,
+            "momentum": self.momentum,
+            "ns_steps": self.ns_steps,
+            "weight_decay": self.weight_decay,
+        }
+
+    def load_state_dict(self, state_dict: Dict) -> None:
+        if "muon" in state_dict:
+            super().load_state_dict(state_dict["muon"])
+        else:
+            super().load_state_dict(state_dict)
+        if self.aux_opt is not None and state_dict.get("aux_opt") is not None:
+            self.aux_opt.load_state_dict(state_dict["aux_opt"])
+        self.momentum = float(state_dict.get("momentum", self.momentum))
+        self.ns_steps = int(state_dict.get("ns_steps", self.ns_steps))
+        self.weight_decay = float(state_dict.get("weight_decay", self.weight_decay))
 
 
 def build_optimizer(

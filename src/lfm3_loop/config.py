@@ -51,7 +51,7 @@ class LoopConfig:
     lora_rank: int = 16
     lora_alpha: float = 32.0
     lora_dropout: float = 0.0
-    lora_targets: Tuple[str, ...] = ("q_proj", "k_proj", "v_proj", "out_proj", "w1", "w2", "w3")
+    lora_targets: Tuple[str, ...] = ("q_proj", "k_proj", "v_proj", "o_proj", "out_proj", "w1", "w2", "w3")
 
     # Multi-pass KV memory mode for full_attention layers inside the loop
     kv_mode: KvMode = "full"

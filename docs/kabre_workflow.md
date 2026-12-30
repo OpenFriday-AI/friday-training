@@ -31,24 +31,33 @@ sbatch --array=0-5%2 scripts/kabre/slurm/ablation_array.slurm
 ```
 
 ## Benchmark Commands (15 Tier 1 + Tier 2 Benchmarks — Direct Batched)
+> Pass env vars **before** `sbatch` (not inside `--export=...`), because Slurm splits `--export=` values on commas (which breaks `LOOP_STEPS_LIST="1,2,3"` and `ONLY=...`).
+
 ```bash
 # Single-node full Same-Weights Depth Audit (loads model once, sweeps T=1, 2, 3 sequentially on 1 L40S!)
-sbatch --export=ALL,ADAPTER=runs/train_0lora_glm_damp_adamw/best_adapter,LOOP_STEPS_LIST="1,2,3",RUN_NAME=0lora_glm_damp \
-  scripts/kabre/slurm/eval.slurm
+ADAPTER=runs/train_0lora_glm_damp_adamw/best_adapter \
+LOOP_STEPS_LIST="1,2,3" \
+RUN_NAME=0lora_glm_damp \
+  sbatch scripts/kabre/slurm/eval.slurm
 
 # 20-sample smoke eval across T=1, 2, 3 on nukwa-l40s (~10 min)
-sbatch -p nukwa-l40s --time=00:30:00 \
-  --export=ALL,ADAPTER=runs/train_0lora_glm_damp_adamw/best_adapter,LOOP_STEPS_LIST="1,2,3",RUN_NAME=smoke_eval,LIMIT=20 \
-  scripts/kabre/slurm/eval.slurm
+ADAPTER=runs/train_0lora_glm_damp_adamw/best_adapter \
+LOOP_STEPS_LIST="1,2,3" \
+RUN_NAME=smoke_eval \
+LIMIT=20 \
+  sbatch -p nukwa-l40s --time=00:30:00 scripts/kabre/slurm/eval.slurm
 
 # Depth-array audit (T=1, 2, 3, capped at 2 concurrent L40S nodes)
-sbatch --export=ALL,ADAPTER=runs/train_0lora_glm_damp_adamw/best_adapter,TAG=0lora_glm_damp \
-  scripts/kabre/slurm/eval_depths_array.slurm
+ADAPTER=runs/train_0lora_glm_damp_adamw/best_adapter \
+TAG=0lora_glm_damp \
+  sbatch scripts/kabre/slurm/eval_depths_array.slurm
 
 # Tier-1 only (7 benchmarks) on 1 L40S node (nukwa-l40s, 4h) across T=1, 2, 3
-sbatch -p nukwa-l40s --time=04:00:00 \
-  --export=ALL,ADAPTER=runs/train_0lora_glm_damp_adamw/best_adapter,LOOP_STEPS_LIST="1,2,3",RUN_NAME=0lora_glm_damp_t1,ONLY=gsm8k,humaneval_plus,ifeval,ocrbench,screenspot_v2,screenspot_pro,bfcl_v3 \
-  scripts/kabre/slurm/eval.slurm
+ADAPTER=runs/train_0lora_glm_damp_adamw/best_adapter \
+LOOP_STEPS_LIST="1,2,3" \
+RUN_NAME=0lora_glm_damp_t1 \
+ONLY=gsm8k,humaneval_plus,ifeval,ocrbench,screenspot_v2,screenspot_pro,bfcl_v3 \
+  sbatch -p nukwa-l40s --time=04:00:00 scripts/kabre/slurm/eval.slurm
 ```
 
 ## Monitor & Pull

@@ -38,6 +38,8 @@ from .modeling_loop import (
     attach_loop_adapter,
     get_adapter_state_dict,
     save_loop_adapter,
+    snapshot_frozen_hashes,
+    verify_frozen_hashes,
 )
 from .optimizers import build_cosine_scheduler, build_optimizer
 
@@ -122,20 +124,37 @@ def _save_atomic_checkpoint(
     step: int,
     epoch: int,
     best_val_nll: float,
+    *,
+    batch_offset: int = 0,
+    depth_rng_state: Any = None,
+    full_model: Optional[torch.nn.Module] = None,
 ) -> None:
     tmp_dir = ckpt_dir.parent / f".tmp_{ckpt_dir.name}_{os.getpid()}"
     if tmp_dir.exists():
         shutil.rmtree(tmp_dir)
     tmp_dir.mkdir(parents=True, exist_ok=True)
     save_loop_adapter(wrapper, tmp_dir)
+    if full_model is not None and not wrapper.loop_cfg.freeze_base:
+        trainable_base = {
+            k: v.detach().cpu()
+            for k, v in full_model.named_parameters()
+            if v.requires_grad and "loop_bridge." not in k and "lora_" not in k
+        }
+        if trainable_base:
+            torch.save(trainable_base, tmp_dir / "full_lm_weights.pt")
+    rng_cuda = torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None
     torch.save(
         {
             "step": step,
             "epoch": epoch,
+            "batch_offset": int(batch_offset),
             "best_val_nll": best_val_nll,
             "optimizer": optimizer.state_dict(),
             "scheduler": scheduler.state_dict(),
             "rng_cpu": torch.get_rng_state(),
+            "rng_cuda": rng_cuda,
+            "rng_python": random.getstate(),
+            "depth_rng": depth_rng_state,
         },
         tmp_dir / "trainer_state.pt",
     )
@@ -152,6 +171,8 @@ def _load_checkpoint(
     wrapper: Lfm3LoopedModelWrapper,
     optimizer: torch.optim.Optimizer,
     scheduler: torch.optim.lr_scheduler.LRScheduler,
+    *,
+    full_model: Optional[torch.nn.Module] = None,
 ) -> Dict[str, Any]:
     st_path = ckpt_dir / "loop_adapter.safetensors"
     pt_path = ckpt_dir / "loop_adapter.pt"
@@ -169,11 +190,23 @@ def _load_checkpoint(
         for p_idx, p in enumerate(lora_mod.lora_B):
             p.data.copy_(state[f"lora.{idx}.B.{p_idx}"].to(device=p.device, dtype=p.dtype))
 
+    full_w_path = ckpt_dir / "full_lm_weights.pt"
+    if full_model is not None and not wrapper.loop_cfg.freeze_base and full_w_path.is_file():
+        full_state = torch.load(full_w_path, map_location="cpu", weights_only=True)
+        param_map = dict(full_model.named_parameters())
+        for k, tensor in full_state.items():
+            if k in param_map:
+                param_map[k].data.copy_(tensor.to(device=param_map[k].device, dtype=param_map[k].dtype))
+
     tr_state = torch.load(ckpt_dir / "trainer_state.pt", map_location="cpu", weights_only=False)
     optimizer.load_state_dict(tr_state["optimizer"])
     scheduler.load_state_dict(tr_state["scheduler"])
-    if "rng_cpu" in tr_state:
+    if "rng_cpu" in tr_state and tr_state["rng_cpu"] is not None:
         torch.set_rng_state(tr_state["rng_cpu"])
+    if "rng_cuda" in tr_state and tr_state["rng_cuda"] is not None and torch.cuda.is_available():
+        torch.cuda.set_rng_state_all(tr_state["rng_cuda"])
+    if "rng_python" in tr_state and tr_state["rng_python"] is not None:
+        random.setstate(tr_state["rng_python"])
     return tr_state
 
 
@@ -286,11 +319,14 @@ def run_training(cfg: Dict[str, Any], resume: bool = False) -> Path:
     total_steps = int(max_steps_cfg) if max_steps_cfg else (epochs * steps_per_epoch)
 
     opt_cfg = cfg["optimizer"]
+    raw_betas = opt_cfg.get("betas")
+    opt_betas = (float(raw_betas[0]), float(raw_betas[1])) if raw_betas and len(raw_betas) == 2 else (0.9, 0.95)
     optimizer = build_optimizer(
         model,
         name=opt_cfg.get("name", "adamw"),
         lr=float(opt_cfg.get("lr", 3e-4)),
         weight_decay=float(opt_cfg.get("weight_decay", 0.01)),
+        betas=opt_betas,
         grokfast_alpha=float(opt_cfg.get("grokfast_alpha", 0.98)),
         grokfast_lamb=float(opt_cfg.get("grokfast_lamb", 2.0)),
         muon_aux_lr=opt_cfg.get("muon_aux_lr"),
@@ -304,16 +340,28 @@ def run_training(cfg: Dict[str, Any], resume: bool = False) -> Path:
 
     global_step = 0
     start_epoch = 0
+    resume_batch_offset = 0
     best_val_nll = float("inf")
     latest_ckpt = out_dir / "latest_ckpt"
     best_dir = out_dir / "best_adapter"
+    depth_rng = random.Random(seed + 1337)
+
+    # Snapshot frozen tower/base hashes before step 0 for hard immutability verification
+    frozen_hashes = snapshot_frozen_hashes(model)
 
     if resume and latest_ckpt.is_dir():
-        st = _load_checkpoint(latest_ckpt, wrapper, optimizer, scheduler)
+        st = _load_checkpoint(latest_ckpt, wrapper, optimizer, scheduler, full_model=model)
         global_step = int(st.get("step", 0))
         start_epoch = int(st.get("epoch", 0))
+        resume_batch_offset = int(st.get("batch_offset", 0))
         best_val_nll = float(st.get("best_val_nll", float("inf")))
-        print(f"[Train] Resumed from {latest_ckpt} at step={global_step}, epoch={start_epoch}, best_val_nll={best_val_nll:.5f}", flush=True)
+        if st.get("depth_rng") is not None:
+            depth_rng.setstate(st["depth_rng"])
+        print(
+            f"[Train] Resumed from {latest_ckpt} at step={global_step}, epoch={start_epoch}, "
+            f"batch_offset={resume_batch_offset}, best_val_nll={best_val_nll:.5f}",
+            flush=True,
+        )
 
     train_depths: List[int] = [int(x) for x in tr_cfg.get("train_depths", [2, 3])]
     eval_depths: List[int] = [int(x) for x in tr_cfg.get("eval_depths", [1, 2, 3])]
@@ -324,7 +372,6 @@ def run_training(cfg: Dict[str, Any], resume: bool = False) -> Path:
     max_val_batches = tr_cfg.get("max_val_batches")
 
     metrics_path = out_dir / "metrics.jsonl"
-    depth_rng = random.Random(seed + 1337)
 
     model.train()
     optimizer.zero_grad(set_to_none=True)
@@ -333,11 +380,104 @@ def run_training(cfg: Dict[str, Any], resume: bool = False) -> Path:
     micro_in_step = 0
     t_step = time.perf_counter()
 
+    def _finish_optimizer_step(cur_epoch: int, cur_batch_idx: int, depth_t: int) -> None:
+        nonlocal global_step, best_val_nll, accum_loss, accum_tokens, micro_in_step, t_step
+        grad_norm = float(
+            torch.nn.utils.clip_grad_norm_(
+                [p for p in model.parameters() if p.requires_grad],
+                max_grad_norm,
+            ).item()
+        )
+        optimizer.step()
+        scheduler.step()
+        optimizer.zero_grad(set_to_none=True)
+        global_step += 1
+
+        avg_loss = accum_loss / float(max(1, micro_in_step))
+        dt = max(1e-6, time.perf_counter() - t_step)
+        tok_s = accum_tokens / dt
+
+        if global_step % log_every == 0 or global_step == 1:
+            rec: Dict[str, Any] = {
+                "step": global_step,
+                "epoch": cur_epoch,
+                "train/loss": round(avg_loss, 5),
+                "train/grad_norm": round(grad_norm, 4),
+                "train/lr": optimizer.param_groups[0]["lr"],
+                "train/tok_per_sec": round(tok_s, 1),
+                "train/last_depth": depth_t,
+            }
+            if len(optimizer.param_groups) > 1:
+                rec["train/aux_lr"] = optimizer.param_groups[1]["lr"]
+            if wrapper.last_telemetry is not None:
+                rec.update(wrapper.last_telemetry.to_flat_dict())
+            with metrics_path.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(rec) + "\n")
+            print(
+                f"[step {global_step:05d}/{total_steps}] loss={avg_loss:.4f} | gnorm={grad_norm:.3f} | "
+                f"lr={rec['train/lr']:.2e} | T={depth_t} | {tok_s:.0f} tok/s",
+                flush=True,
+            )
+
+        accum_loss = 0.0
+        accum_tokens = 0
+        micro_in_step = 0
+        t_step = time.perf_counter()
+
+        if eval_every > 0 and (global_step % eval_every == 0 or global_step == total_steps):
+            val_m = evaluate_multi_depth(
+                model, wrapper, val_loader, eval_depths, device, dtype, max_val_batches=max_val_batches
+            )
+            val_m["step"] = global_step
+            with metrics_path.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(val_m) + "\n")
+            print(f"[eval step {global_step:05d}] {json.dumps(val_m)}", flush=True)
+            sel = val_m["val/select_nll"]
+            if math.isfinite(sel) and sel < best_val_nll:
+                best_val_nll = sel
+                _save_best_checkpoint()
+                print(f"   -> New best adapter saved to {best_dir} (select_nll={best_val_nll:.5f})", flush=True)
+
+        if save_every > 0 and (global_step % save_every == 0 or global_step == total_steps):
+            _save_atomic_checkpoint(
+                latest_ckpt,
+                wrapper,
+                optimizer,
+                scheduler,
+                global_step,
+                cur_epoch,
+                best_val_nll,
+                batch_offset=cur_batch_idx + 1,
+                depth_rng_state=depth_rng.getstate(),
+                full_model=model,
+            )
+
+    def _save_best_checkpoint() -> None:
+        save_loop_adapter(wrapper, best_dir)
+        if not wrapper.loop_cfg.freeze_base:
+            trainable_base = {
+                k: v.detach().cpu()
+                for k, v in model.named_parameters()
+                if v.requires_grad and "loop_bridge." not in k and "lora_" not in k
+            }
+            if trainable_base:
+                torch.save(trainable_base, best_dir / "full_lm_weights.pt")
+
+    last_depth_t = train_depths[0]
+    last_epoch = start_epoch
+    last_resume_offset = resume_batch_offset
     for epoch in range(start_epoch, epochs):
+        last_epoch = epoch
         train_sampler.set_epoch(epoch)
-        for raw_batch in train_loader:
+        skip_until = resume_batch_offset if epoch == start_epoch else 0
+        last_b_idx = -1
+        for b_idx, raw_batch in enumerate(train_loader):
+            if b_idx < skip_until:
+                continue
             if global_step >= total_steps:
                 break
+            last_b_idx = b_idx
+            last_resume_offset = b_idx + 1
 
             batch = _move_batch(raw_batch, device, dtype)
             n_sup = int((batch["labels"] != -100).sum().item())
@@ -345,6 +485,7 @@ def run_training(cfg: Dict[str, Any], resume: bool = False) -> Path:
                 continue
 
             depth_t = depth_rng.choice(train_depths)
+            last_depth_t = depth_t
             wrapper.set_num_loops(depth_t)
 
             with torch.amp.autocast(device_type=device.type, dtype=dtype, enabled=(device.type == "cuda")):
@@ -359,70 +500,38 @@ def run_training(cfg: Dict[str, Any], resume: bool = False) -> Path:
             if micro_in_step < grad_accum:
                 continue
 
-            grad_norm = float(
-                torch.nn.utils.clip_grad_norm_(
-                    [p for p in model.parameters() if p.requires_grad],
-                    max_grad_norm,
-                ).item()
-            )
-            optimizer.step()
-            scheduler.step()
-            optimizer.zero_grad(set_to_none=True)
-            global_step += 1
+            _finish_optimizer_step(epoch, b_idx, depth_t)
 
-            avg_loss = accum_loss / float(micro_in_step)
-            dt = max(1e-6, time.perf_counter() - t_step)
-            tok_s = accum_tokens / dt
-
-            if global_step % log_every == 0 or global_step == 1:
-                rec: Dict[str, Any] = {
-                    "step": global_step,
-                    "epoch": epoch,
-                    "train/loss": round(avg_loss, 5),
-                    "train/grad_norm": round(grad_norm, 4),
-                    "train/lr": optimizer.param_groups[0]["lr"],
-                    "train/tok_per_sec": round(tok_s, 1),
-                    "train/last_depth": depth_t,
-                }
-                if wrapper.last_telemetry is not None:
-                    rec.update(wrapper.last_telemetry.to_flat_dict())
-                with metrics_path.open("a", encoding="utf-8") as fh:
-                    fh.write(json.dumps(rec) + "\n")
-                print(
-                    f"[step {global_step:05d}/{total_steps}] loss={avg_loss:.4f} | gnorm={grad_norm:.3f} | "
-                    f"lr={rec['train/lr']:.2e} | T={depth_t} | {tok_s:.0f} tok/s",
-                    flush=True,
-                )
-
-            accum_loss = 0.0
-            accum_tokens = 0
-            micro_in_step = 0
-            t_step = time.perf_counter()
-
-            if eval_every > 0 and (global_step % eval_every == 0 or global_step == total_steps):
-                val_m = evaluate_multi_depth(
-                    model, wrapper, val_loader, eval_depths, device, dtype, max_val_batches=max_val_batches
-                )
-                val_m["step"] = global_step
-                with metrics_path.open("a", encoding="utf-8") as fh:
-                    fh.write(json.dumps(val_m) + "\n")
-                print(f"[eval step {global_step:05d}] {json.dumps(val_m)}", flush=True)
-                sel = val_m["val/select_nll"]
-                if math.isfinite(sel) and sel < best_val_nll:
-                    best_val_nll = sel
-                    save_loop_adapter(wrapper, best_dir)
-                    print(f"   -> New best adapter saved to {best_dir} (select_nll={best_val_nll:.5f})", flush=True)
-
-            if save_every > 0 and (global_step % save_every == 0 or global_step == total_steps):
-                _save_atomic_checkpoint(latest_ckpt, wrapper, optimizer, scheduler, global_step, epoch, best_val_nll)
+        # Flush partial tail accumulation cleanly at epoch boundary so grads never leak
+        if micro_in_step > 0 and global_step < total_steps:
+            scale = float(grad_accum) / float(micro_in_step)
+            for p in model.parameters():
+                if p.requires_grad and p.grad is not None:
+                    p.grad.mul_(scale)
+            _finish_optimizer_step(epoch, max(0, last_b_idx), last_depth_t)
 
         if global_step >= total_steps:
             break
 
-    # Final save if not already saved
+    # Verify frozen audio/vision/base tensors remained bit-for-bit identical
+    verify_frozen_hashes(model, frozen_hashes)
+
+    # Final save if not already saved (includes full_lm_weights.pt for Stage 2 Full SFT)
     if not best_dir.exists():
-        save_loop_adapter(wrapper, best_dir)
-    _save_atomic_checkpoint(latest_ckpt, wrapper, optimizer, scheduler, global_step, epochs, best_val_nll)
+        _save_best_checkpoint()
+    finished_all_epochs = global_step < total_steps or (last_epoch + 1 >= epochs and last_resume_offset >= len(train_loader))
+    _save_atomic_checkpoint(
+        latest_ckpt,
+        wrapper,
+        optimizer,
+        scheduler,
+        global_step,
+        epochs if finished_all_epochs else last_epoch,
+        best_val_nll,
+        batch_offset=0 if finished_all_epochs else last_resume_offset,
+        depth_rng_state=depth_rng.getstate(),
+        full_model=model,
+    )
     print(f"[Train] Done! Best adapter -> {best_dir} (best_val_nll={best_val_nll:.5f})", flush=True)
     return best_dir
 

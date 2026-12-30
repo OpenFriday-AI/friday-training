@@ -31,17 +31,35 @@ def build_assistant_only_labels(
     input_ids: List[int],
     asst_start_ids: List[int],
     im_end_id: int,
+    tool_resp_start_id: Optional[int] = 125025,
+    tool_resp_end_id: Optional[int] = 125026,
 ) -> List[int]:
-    """Mask all non-assistant tokens to -100, supervising only assistant turns + <|im_end|>."""
+    """Mask all non-assistant tokens to -100, supervising only assistant turns + <|im_end|>.
+
+    Tracks `<tool_response>...</tool_response>` nesting depth so spoofed
+    `<|im_start|>assistant\\n` sequences embedded inside untrusted tool outputs
+    are never unmasked into training labels.
+    """
     n = len(input_ids)
     labels = [-100] * n
     m = len(asst_start_ids)
     if m == 0:
         raise ValueError("Missing assistant token prefix would supervise non-assistant turns")
 
+    tool_depth = 0
     i = 0
-    while i <= n - m:
-        if input_ids[i : i + m] == asst_start_ids:
+    while i < n:
+        tok = input_ids[i]
+        if tool_resp_start_id is not None and tok == tool_resp_start_id:
+            tool_depth += 1
+            i += 1
+            continue
+        if tool_resp_end_id is not None and tok == tool_resp_end_id and tool_depth > 0:
+            tool_depth -= 1
+            i += 1
+            continue
+
+        if tool_depth == 0 and i <= n - m and input_ids[i : i + m] == asst_start_ids:
             j = i + m
             while j < n:
                 labels[j] = input_ids[j]
@@ -73,7 +91,7 @@ class Lfm3ParquetDataset(Dataset):
         for p in parquet_paths:
             path = Path(p)
             if not path.is_file():
-                continue
+                raise FileNotFoundError(f"Training/validation shard not found: {path}")
             tbl = pq.read_table(
                 path,
                 columns=[
@@ -199,6 +217,11 @@ class Lfm3MultimodalCollator:
         self.asst_start_ids = tokenizer.encode("<|im_start|>assistant\n", add_special_tokens=False)
         im_end = tokenizer.encode("<|im_end|>", add_special_tokens=False)
         self.im_end_id = im_end[0] if im_end else (tokenizer.eos_token_id or 0)
+        # Derive <tool_response>/</tool_response> IDs from tokenizer (no hardcoded collisions).
+        tr_s = tokenizer.encode("<tool_response>", add_special_tokens=False)
+        tr_e = tokenizer.encode("</tool_response>", add_special_tokens=False)
+        self.tool_resp_start_id = tr_s[0] if len(tr_s) == 1 else None
+        self.tool_resp_end_id = tr_e[0] if len(tr_e) == 1 else None
 
     def _resolve_images(self, rel_paths: List[str]) -> List[Image.Image]:
         imgs: List[Image.Image] = []
@@ -223,15 +246,25 @@ class Lfm3MultimodalCollator:
                 images=all_imgs if all_imgs else None,
                 return_tensors="pt",
                 padding=True,
-                truncation=True,
-                max_length=self.max_length,
+                truncation=False,
             )
+            if proc_out["input_ids"].shape[1] > self.max_length:
+                raise ValueError(
+                    f"Multimodal batch sequence length {proc_out['input_ids'].shape[1]} exceeds "
+                    f"max_length={self.max_length}; refusing to truncate past image placeholders."
+                )
             input_ids = proc_out["input_ids"]
             attention_mask = proc_out["attention_mask"]
             labels = torch.full_like(input_ids, -100)
             for b_idx in range(input_ids.shape[0]):
                 ids_list = input_ids[b_idx].tolist()
-                lbl = build_assistant_only_labels(ids_list, self.asst_start_ids, self.im_end_id)
+                lbl = build_assistant_only_labels(
+                    ids_list,
+                    self.asst_start_ids,
+                    self.im_end_id,
+                    tool_resp_start_id=self.tool_resp_start_id,
+                    tool_resp_end_id=self.tool_resp_end_id,
+                )
                 labels[b_idx] = torch.tensor(lbl, dtype=torch.long)
             labels[attention_mask == 0] = -100
             out = dict(proc_out)
@@ -248,7 +281,13 @@ class Lfm3MultimodalCollator:
                 truncation=True,
                 max_length=self.max_length,
             )
-            lbl = build_assistant_only_labels(ids, self.asst_start_ids, self.im_end_id)
+            lbl = build_assistant_only_labels(
+                ids,
+                self.asst_start_ids,
+                self.im_end_id,
+                tool_resp_start_id=self.tool_resp_start_id,
+                tool_resp_end_id=self.tool_resp_end_id,
+            )
             encoded_ids.append(ids)
             encoded_labels.append(lbl)
 

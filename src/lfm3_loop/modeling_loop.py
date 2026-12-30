@@ -168,8 +168,35 @@ class Lfm3LoopedModelWrapper(nn.Module):
                 past_key_values = wrapped_cache
 
         seq_idx = kwargs.pop("seq_idx", None)
+        past_seen_tokens = int(past_key_values.get_seq_length()) if past_key_values is not None else 0
+        if isinstance(past_key_values, LoopedHybridCache) and past_seen_tokens > 0:
+            # Find the first attention layer inside [loop_start, loop_end) so we check
+            # an actually populated KV slot (layer 0 is Prelude and never written in loop_caches).
+            loop_attn_idx = next(
+                (
+                    i
+                    for i in range(self.loop_cfg.loop_start, self.loop_cfg.loop_end)
+                    if self.config.layer_types[i] in ("full_attention", "sliding_attention")
+                ),
+                None,
+            )
+            for t_check in range(1, T):
+                if t_check not in past_key_values.loop_caches:
+                    raise ValueError(
+                        f"Cannot dynamically increase num_loops to {T} mid-sequence "
+                        f"(base_cache has {past_seen_tokens} tokens, missing loop_caches[{t_check}]). "
+                        "Reset cache before increasing num_loops."
+                    )
+                if loop_attn_idx is not None:
+                    base_slot_len = int(past_key_values.base_cache.get_seq_length(loop_attn_idx))
+                    slot_len = int(past_key_values.loop_caches[t_check].get_seq_length(loop_attn_idx))
+                    if slot_len != base_slot_len:
+                        raise ValueError(
+                            f"Stale loop_caches[{t_check}] detected mid-sequence "
+                            f"(slot_len={slot_len} != base_cache={base_slot_len}). "
+                            "Reset cache before switching num_loops."
+                        )
         if position_ids is None:
-            past_seen_tokens = past_key_values.get_seq_length() if past_key_values is not None else 0
             position_ids = torch.arange(
                 inputs_embeds.shape[1], device=inputs_embeds.device
             ) + past_seen_tokens
@@ -297,15 +324,69 @@ class Lfm3LoopedModelWrapper(nn.Module):
         )
 
 
+NON_LM_TOWER_PREFIXES: Tuple[str, ...] = (
+    "vision_tower",
+    "audio_encoder",
+    "audio_projector",
+    "audio_tower",
+    "codebook_embedding",
+    "multi_modal_projector",
+    "mm_projector",
+    "depth_decoder",
+    "speech_tokenizer",
+    "audio_embed",
+)
+
+
+def freeze_non_lm_towers(model: nn.Module) -> List[str]:
+    """Freeze vision/audio encoders, projectors, and speech/depth heads while keeping LM trainable."""
+    frozen: List[str] = []
+    for name, p in model.named_parameters():
+        lname = name.lower()
+        if any(tok in lname for tok in NON_LM_TOWER_PREFIXES):
+            p.requires_grad = False
+            frozen.append(name)
+    return frozen
+
+
+def snapshot_frozen_hashes(model: nn.Module) -> Dict[str, str]:
+    """Compute SHA-256 digests of all frozen parameters to prove zero drift."""
+    import hashlib
+
+    hashes: Dict[str, str] = {}
+    for name, p in model.named_parameters():
+        if not p.requires_grad:
+            t = p.detach().cpu().contiguous()
+            # View raw bytes safely across dtypes (including bfloat16)
+            raw = t.view(torch.uint8).numpy().tobytes()
+            hashes[name] = hashlib.sha256(raw).hexdigest()
+    return hashes
+
+
+def verify_frozen_hashes(model: nn.Module, expected: Dict[str, str]) -> None:
+    """Raise RuntimeError if any supposedly frozen parameter changed."""
+    current = snapshot_frozen_hashes(model)
+    changed = [k for k, h in expected.items() if current.get(k) != h]
+    if changed:
+        preview = ", ".join(changed[:5])
+        raise RuntimeError(
+            f"Frozen parameter immutability check FAILED for {len(changed)} tensors: {preview}"
+        )
+
+
 def attach_loop_adapter(model: nn.Module, loop_cfg: LoopConfig) -> Lfm3LoopedModelWrapper:
     """Attach `Lfm3LoopedModelWrapper` in-place to Lfm3Omni, Lfm3ForCausalLM, or Lfm3Model.
 
     Freezes all non-adapter parameters (including vision/audio encoders & lm_head)
-    when `loop_cfg.freeze_base` is True.
+    when `loop_cfg.freeze_base` is True. When `freeze_base` is False (Stage-2 Full
+    SFT), vision/audio/projector/depth towers stay selectively frozen so multimodal
+    encoders cannot drift silently.
     """
     if loop_cfg.freeze_base:
         for p in model.parameters():
             p.requires_grad = False
+    else:
+        freeze_non_lm_towers(model)
 
     # Case 1: Lfm3OmniForConditionalGeneration -> model.language_model
     if hasattr(model, "model") and hasattr(model.model, "language_model"):

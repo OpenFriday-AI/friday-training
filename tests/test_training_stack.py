@@ -85,7 +85,7 @@ def test_real_parquet_dataset_and_collator():
     ds = Lfm3ParquetDataset([val_p], base_dir=ROOT, max_samples=64, text_only=False, seed=42)
     assert len(ds) > 0
     sampler = BucketBatchSampler(ds, bucket_batch_sizes={"le_1k": 2, "1k_2k": 2, "2k_4k": 1, "4k_8k": 1}, shuffle=False)
-    collator = Lfm3MultimodalCollator(tokenizer=tok, processor=proc, base_dir=ROOT, max_length=2048)
+    collator = Lfm3MultimodalCollator(tokenizer=tok, processor=proc, base_dir=ROOT, max_length=4096)
 
     text_checked = False
     img_checked = False

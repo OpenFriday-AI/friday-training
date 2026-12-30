@@ -1,6 +1,6 @@
 # Friday assistant goals and progress
 
-Updated 2026-12-13 · Core release scope, v2 benchmark, and audited SFT dataset ready
+Updated 2026-12-29 · Frozen `v4.0.0` Dual-Mode contract ready, pre-SFT audit complete, no-teacher + VibeThinker SSP/MGPO plan locked
 
 **Goal — complete more real PC tasks correctly on the first try.** Friday should understand a spoken or typed request, use the right tools, read the screen when needed, verify the result and explain what happened. If the request is ambiguous or requires permission, asking the right question can be the correct outcome.
 
@@ -80,7 +80,7 @@ Choose an unused output directory on subsequent builds. The builder reads the ex
 | Train | 36,646 | 96 | 84 | 12 |
 | Validation | 1,141 | 4 | 4 | 0 |
 
-**Final offline audit, December 13 (`data/processed_friday_v3`).** All 37,787 retained examples passed the case-insensitive tokenizer, legacy-tag, and structure checks across 117,156 assistant turns and 45,033 supervised tool calls (0 legacy `<thought>`/`<THOUGHT>` tags remaining; 0 12-gram contamination hits across 9,478 sealed eval prompts including v2). Superseded builds (`processed_friday`, `processed_friday_v2`, `processed_friday_checked`) were moved to OS Trash; the frozen paper split remains intact at `data/processed`.
+**Final offline audit, December 13 (`data/processed_friday_v3`, count verified 2026-12-29).** All 37,787 retained examples passed the case-insensitive tokenizer, legacy-tag, and structure checks across 117,156 assistant turns and 45,033 supervised tool calls (0 legacy `<thought>`/`<THOUGHT>` tags remaining; `data/processed_friday_v3/dataset_report.json` records `eval_prompts: 9458`, `1,096` external exclusions + `4` `friday_distill` skips = `1,100` total; **however**, the 2026-12-29 audit caught silent decontamination failures on `BFCL_v3_*.json`, `bbh/samples.jsonl`, and short `screenspot_pro` prompts — see [pre_sft_audit_2026_12_29.md](pre_sft_audit_2026_12_29.md)). Superseded builds (`processed_friday`, `processed_friday_v2`, `processed_friday_checked`) were moved to OS Trash; the frozen paper split remains intact at `data/processed`.
 
 ### Core release toolset & v2 benchmark (`2026-12-13`)
 
@@ -133,9 +133,10 @@ Start with explicit selection. Run the same development tasks at all three level
 - [x] Fix `prefill_thought` normalization, case-insensitive `<THOUGHT>` filtering, and `interactive.py` non-thinking history.
 - [x] Trim Core Release toolset to 24 local primitives + `ToolRegistry` / MCP adapter foundation (`Guide 06`).
 - [x] Build and validate sealed 20-task v2 benchmark (`Jarvis/scripts/verify_20_daily_tasks_v2.py`) and add to 12-gram contamination check.
-- [x] Rebuild and audit `data/processed_friday_v3` (37,787 rows, 0 errors, 0 legacy tags) and move superseded builds to OS Trash.
-- [x] Check GUI handoff availability and specialist context transfer with scripted tests.
-- [ ] Next loop — run stock LFM3-Omni-2B baseline on `verify_20_daily_tasks_v2.py` and kick off assistant SFT on `data/processed_friday_v3`.
+- [x] Build and audit `data/processed_friday_v3` (37,787 rows, 0 legacy tags; `1,096` external + `4` `friday_distill` skipped; `0` audio / `0` delta-frame rows) and move superseded builds to OS Trash.
+- [x] Freeze `v4.0.0` Dual-Mode contract (`scripts/data/v4_friday_mode_contract.py`), add cross-repo parity tests (`tests/test_v4_contract_parity.py`), and complete pre-SFT audit (`docs/pre_sft_audit_2026_12_29.md`).
+- [x] Fix critical audit items (`prepare_dataset.py` BFCL/BBH/ScreenSpot-Pro decontamination -> `18,727` refs / `0` hits on both datasets, `build_stage3_shards.py` schema & `8k_16k`/`16k_32k` buckets, `lora_targets` `o_proj`, `train.py` selective freeze + SHA-256 verification + resume, `inference_connector.py` audio drop / `screen_metadata` / `<think></think>`, `live_loop.py` `unhandled_updates`, `planning.py` BOS; `67` + `96` tests passing).
+- [ ] Scale `data/processed_stage3_v1` / Suite B2 with no teacher API (filling `0` audio rows, `0` delta-frame pairs, and missing GUI action diversity), then launch Spectrum SFT & VibeThinker-style sandboxed MGPO/RLVR (with RLTT if loops are kept, and Swift-style `<think>` overthinking audit).
 - [x] Standardize native generation and verify the separate assistant dataset.
 - [ ] Run the four prompt comparisons once both checkpoints are available.
 - [x] Record the research evidence and separate product priorities.
