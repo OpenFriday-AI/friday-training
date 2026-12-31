@@ -22,7 +22,7 @@ mkdir -p \
   "${WORK_BASE}/.cache/uv" \
   "${WORK_BASE}/.cache/pip" \
   "${WORK_BASE}/.cache/torch" \
-  "${DATA_DIR}/data/processed" \
+  "${DATA_DIR}/data/processed_v1" \
   "${DATA_DIR}/models" \
   "${DATA_DIR}/.cache/huggingface"
 
@@ -84,4 +84,4 @@ echo "  1. Ensure data & model are in ${DATA_DIR}/ (via scripts/kabre/sync.sh pu
 echo "  2. Run a 50-step L40S smoke test:"
 echo "       sbatch ${PROJECT_DIR}/scripts/kabre/slurm/smoke.slurm"
 echo "  3. Launch a full training run on L40S (48h nukwa-long):"
-echo "       sbatch --export=ALL,CONFIG=configs/train_0lora_gated.yaml ${PROJECT_DIR}/scripts/kabre/slurm/train.slurm"
+echo "       sbatch --export=ALL,CONFIG=configs/phase1_loop_lora_gated.yaml ${PROJECT_DIR}/scripts/kabre/slurm/train.slurm"

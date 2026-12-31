@@ -20,9 +20,9 @@ Rules quarantined by default (derived from the 2026-12-30 `0lora_glm_damp` audit
 
 Usage:
   python scripts/data/quarantine_loop_data.py \
-    --input-dir data/processed \
-    --output-dir data/processed_v2 \
-    --quarantine-dir data/quarantine_v2
+    --input-dir data/processed_v1 \
+    --output-dir data/processed_v1_clean \
+    --quarantine-dir data/quarantine_v1
 """
 
 from __future__ import annotations
@@ -266,9 +266,9 @@ def run_quarantine(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Quarantine style-contaminated rows from Parquet shards.")
-    parser.add_argument("--input-dir", type=Path, default=Path("data/processed"))
-    parser.add_argument("--output-dir", type=Path, default=Path("data/processed_v2"))
-    parser.add_argument("--quarantine-dir", type=Path, default=Path("data/quarantine_v2"))
+    parser.add_argument("--input-dir", type=Path, default=Path("data/processed_v1"))
+    parser.add_argument("--output-dir", type=Path, default=Path("data/processed_v1_clean"))
+    parser.add_argument("--quarantine-dir", type=Path, default=Path("data/quarantine_v1"))
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument(
         "--skip-rendered-think-balance",

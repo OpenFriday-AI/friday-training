@@ -1,14 +1,14 @@
-# Milestone 1 Benchmark Manifest (BF16-First Evaluation Suite)
-# Downloaded into data/benchmarks/ and checked for zero contamination against data/processed/train/*.parquet
+# Friday v1 Benchmark Manifest (BF16-First Evaluation Suite)
+# Downloaded into data/benchmarks/ and checked for zero contamination against data/processed_v1/
 
 seed: 42
 output_dir: data/benchmarks
 
-jarvis_files:
-  - src: ../Jarvis/scripts/daily_tasks_20.json
-    dst: jarvis/daily_tasks_20.json
-  - src: ../Jarvis/scripts/daily_tasks_generalization.json
-    dst: jarvis/daily_tasks_generalization.json
+openfriday_files:
+  - src: ../OpenFriday/scripts/daily_tasks_20.json
+    dst: openfriday/daily_tasks_20.json
+  - src: ../OpenFriday/scripts/daily_tasks_generalization.json
+    dst: openfriday/daily_tasks_generalization.json
 
 benchmarks:
   # =========================================================================

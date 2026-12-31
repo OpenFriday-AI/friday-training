@@ -1,3 +1,6 @@
+> [!NOTE]
+> **Historical snapshot — superseded by** [`../audit_processed_v1_2026_12_31.md`](../audit_processed_v1_2026_12_31.md) and [`../../README.md`](../../README.md). Retained for audit trail only.
+
 # Pre-SFT Repository & Data Audit (2026-12-29)
 
 > **Scope:** Read-only audit across `friday-loop-train` and `OpenFriday` conducted before Stage-3 SFT & VibeThinker-style sandboxed MGPO/RLVR post-training.  

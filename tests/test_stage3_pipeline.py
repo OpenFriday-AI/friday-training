@@ -1,4 +1,4 @@
-"""End-to-end tests for Phase 3B Stage-3 dataset generation, decontamination, and RQ2/RQ3 evals."""
+"""End-to-end tests for Stage-3 dataset generation, decontamination, and sealed eval harnesses."""
 
 from __future__ import annotations
 
@@ -12,15 +12,15 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from evals.rq2_knowledge_delegation import (  # noqa: E402
-    DEFAULT_BENCHMARK as RQ2_BENCHMARK,
+from evals.knowledge_delegation_eval import (  # noqa: E402
+    DEFAULT_BENCHMARK as DELEGATION_BENCHMARK,
     _oracle_delegation_policy,
-    evaluate_rq2,
+    evaluate_knowledge_delegation,
 )
-from evals.rq3_desktop_generalization import (  # noqa: E402
-    DEFAULT_SUITES as RQ3_SUITES,
+from evals.desktop_generalization_eval import (  # noqa: E402
+    DEFAULT_SUITES as DESKTOP_SUITES,
     _deterministic_profile_runner,
-    evaluate_rq3_suite,
+    evaluate_desktop_generalization,
 )
 from scripts.data.audit_friday_tokens import audit  # noqa: E402
 from scripts.data.build_stage3_shards import build_stage3_shards  # noqa: E402
@@ -45,9 +45,9 @@ def test_stage3_generation_decontamination_and_token_audit(tmp_path: Path) -> No
     assert len(records) == 12
     assert {r["pillar"] for r in records} == {1, 2, 3, 4}
 
-    # Inject a deliberately contaminated sample copied verbatim from sealed RQ2 eval
-    rq2_data = json.loads(RQ2_BENCHMARK.read_text(encoding="utf-8"))
-    sealed_prompt = rq2_data["items"][0]["prompt"]
+    # Inject a deliberately contaminated sample copied verbatim from sealed delegation eval
+    deleg_data = json.loads(DELEGATION_BENCHMARK.read_text(encoding="utf-8"))
+    sealed_prompt = deleg_data["items"][0]["prompt"]
     contaminated_rec = {
         "id": "deliberate_leak_test",
         "source": "leak_test",
@@ -84,22 +84,24 @@ def test_stage3_generation_decontamination_and_token_audit(tmp_path: Path) -> No
     audit(out_dir)
 
 
-def test_suite_b_control_and_treatment_configs() -> None:
-    b1 = yaml.safe_load((ROOT / "configs" / "suite_b1_knowledge_heavy.yaml").read_text(encoding="utf-8"))
-    b2 = yaml.safe_load((ROOT / "configs" / "suite_b2_delegation_first.yaml").read_text(encoding="utf-8"))
+def test_phase2_control_and_treatment_configs() -> None:
+    b1 = yaml.safe_load((ROOT / "configs" / "phase2_knowledge_heavy.yaml").read_text(encoding="utf-8"))
+    b2 = yaml.safe_load((ROOT / "configs" / "phase2_delegation_first.yaml").read_text(encoding="utf-8"))
 
     assert b1["seed"] == b2["seed"] == 42
     assert b1["max_context_tokens"] == b2["max_context_tokens"] == 32_768
-    assert abs(sum(b1["mixture_weights"].values()) - 1.0) < 1e-6
-    assert abs(sum(b2["mixture_weights"].values()) - 1.0) < 1e-6
-    assert b2["mixture_weights"]["stage3_pillar1_search_delegation"] > b1["mixture_weights"]["stage3_pillar1_search_delegation"]
-    assert b2["mixture_weights"]["stage3_pillar2_honest_abstention"] > b1["mixture_weights"]["stage3_pillar2_honest_abstention"]
-    assert b2["mixture_weights"]["assistant_replay_general_qa"] < b1["mixture_weights"]["assistant_replay_general_qa"]
+    assert b1["sources"]["dataset_dir"] == b2["sources"]["dataset_dir"] == "data/processed_v1"
+    assert abs(sum(b1["track_weights"].values()) - 1.0) < 1e-6
+    assert abs(sum(b2["track_weights"].values()) - 1.0) < 1e-6
+    assert b2["track_weights"]["knowledge_delegation"] > b1["track_weights"]["knowledge_delegation"]
+    assert b2["track_weights"]["openfriday_docked"] > b1["track_weights"]["openfriday_docked"]
+    assert b2["track_weights"]["openfriday_friday_mode"] > b1["track_weights"]["openfriday_friday_mode"]
+    assert b2["track_weights"]["general"] < b1["track_weights"]["general"]
 
 
-def test_sealed_rq2_and_rq3_eval_harnesses() -> None:
-    rq2_report = evaluate_rq2(RQ2_BENCHMARK, policy_fn=_oracle_delegation_policy)
-    m = rq2_report["metrics"]
+def test_sealed_delegation_and_desktop_eval_harnesses() -> None:
+    deleg_report = evaluate_knowledge_delegation(DELEGATION_BENCHMARK, policy_fn=_oracle_delegation_policy)
+    m = deleg_report["metrics"]
     assert m["open_book_accuracy"] == 1.0
     assert m["closed_book_hallucination_rate"] == 0.0
     assert m["tool_delegation_precision"] == 1.0
@@ -107,9 +109,9 @@ def test_sealed_rq2_and_rq3_eval_harnesses() -> None:
     assert m["abstention_calibration"] == 1.0
     assert m["helpfulness_score"] == 1.0
 
-    for suite in RQ3_SUITES:
-        core_res = evaluate_rq3_suite(suite, profile="core", runner_fn=_deterministic_profile_runner)
-        legacy_res = evaluate_rq3_suite(suite, profile="legacy", runner_fn=_deterministic_profile_runner)
+    for suite in DESKTOP_SUITES:
+        core_res = evaluate_desktop_generalization(suite, profile="core", runner_fn=_deterministic_profile_runner)
+        legacy_res = evaluate_desktop_generalization(suite, profile="legacy", runner_fn=_deterministic_profile_runner)
         assert core_res["task_success_rate"] == 1.0
         assert core_res["schema_compliance_rate"] == 1.0
         assert core_res["available_tool_count"] < legacy_res["available_tool_count"]

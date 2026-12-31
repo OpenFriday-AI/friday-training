@@ -15,8 +15,7 @@ resolve_openfriday_dir() {
   for cand in \
     "${OPENFRIDAY_DIR:-}" \
     "${LOOP_TRAIN_DIR}/../OpenFriday" \
-    "${HOME}/OpenFriday" \
-    "${LOOP_TRAIN_DIR}/../Jarvis"; do
+    "${HOME}/OpenFriday"; do
     if [ -n "${cand}" ] && [ -d "${cand}" ]; then
       (cd "${cand}" && pwd)
       return 0

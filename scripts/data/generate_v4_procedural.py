@@ -11,7 +11,7 @@ Produces schema-verified, group-isolated JSONL records ready for
             100% real, never fabricated. Includes EN/ES (~75/25) phrasing.
   Track 2 — Friday Mode v4 Re-Wrapped Real Screenshots + Grounded `highlight`
             Re-wraps real GroundCUA / OS-Atlas / Mind2Web / MiniWoB screenshots
-            from `data/processed_friday_v3` (excluding legacy `tinsel_alpha`)
+            from `data/processed_v1` (excluding legacy `tinsel_alpha`)
             into the exact frozen `v4_friday_mode_contract` static prefix, and
             derives real-coordinate `highlight(x, y, label=...)` and input-box
             micro-batch rows (`click` -> `type_text` -> `press_key`).
@@ -193,8 +193,8 @@ _LOCAL_DOC_TOPICS = [
     ("TELEMETRY_DB_PATH", "friday-metrics-server/README.md#L39", "README.md", "TELEMETRY_DB_PATH defaults to data/telemetry.db in SQLite WAL mode."),
     ("RATE_LIMIT_PER_MIN", "friday-metrics-server/README.md#L42", "README.md", "Default ingest rate limit is RATE_LIMIT_PER_MIN=60 per IP."),
     ("MAX_BODY_BYTES", "friday-metrics-server/README.md#L43", "README.md", "Maximum telemetry payload is 524288 bytes (512 KB)."),
-    ("NON_LM_TOWER_PREFIXES", "docs/pre_sft_audit_2026_12_29.md#L101", "pre_sft_audit_2026_12_29.md", "Non-LM towers are frozen and SHA-256 verified during Full SFT."),
-    ("lora_targets", "docs/pre_sft_audit_2026_12_29.md#L51", "pre_sft_audit_2026_12_29.md", "Default lora_targets include q_proj, k_proj, v_proj, o_proj, out_proj, w1, w2, w3."),
+    ("NON_LM_TOWER_PREFIXES", "docs/archive/pre_sft_audit_2026_12_29.md#L101", "pre_sft_audit_2026_12_29.md", "Non-LM towers are frozen and SHA-256 verified during Full SFT."),
+    ("lora_targets", "docs/archive/pre_sft_audit_2026_12_29.md#L51", "pre_sft_audit_2026_12_29.md", "Default lora_targets include q_proj, k_proj, v_proj, o_proj, out_proj, w1, w2, w3."),
     ("max_actions_per_tick", "docs/friday_mode_v4_sft_handoff.md#L21", "friday_mode_v4_sft_handoff.md", "Friday Mode allows 1 to 3 safe sequential tool calls per tick."),
     ("delta_frame_resolution", "docs/friday_mode_v4_sft_handoff.md#L56", "friday_mode_v4_sft_handoff.md", "Previous delta frames are encoded at 320 px JPEG q=65."),
     ("session_history_limit", "docs/friday_mode_v4_sft_handoff.md#L53", "friday_mode_v4_sft_handoff.md", "Up to the last 6 Friday Mode turns are retained inside <session_history>."),
@@ -206,8 +206,8 @@ _LOCAL_DOC_TOPICS = [
     ("stt_fallback_routing", "PROGRESS.md#L43", "PROGRESS.md", "stt_fallback activates while llama.cpp lacks incremental audio prefill."),
     ("bucket_thresholds", "docs/lfm3_schema.md#L62", "lfm3_schema.md", "Stage-3 shards use le_1k, 1k_2k, 2k_4k, 4k_8k, 8k_16k, and 16k_32k buckets."),
     ("decontam_ngram_size", "docs/benchmark_plan.md#L31", "benchmark_plan.md", "Contamination checks scan 12-gram overlap against 18,727 eval reference strings."),
-    ("ALLOW_TEACHER_API", "docs/pre_sft_audit_2026_12_29.md#L90", "pre_sft_audit_2026_12_29.md", "External teacher generation is disabled unless ALLOW_TEACHER_API=1."),
-    ("exclude_tinsel_alpha", "docs/pre_sft_audit_2026_12_29.md#L19", "pre_sft_audit_2026_12_29.md", "Legacy friday_harness/tinsel_alpha rows are excluded by default in v4 builds."),
+    ("ALLOW_TEACHER_API", "docs/archive/pre_sft_audit_2026_12_29.md#L90", "pre_sft_audit_2026_12_29.md", "External teacher generation is disabled unless ALLOW_TEACHER_API=1."),
+    ("exclude_tinsel_alpha", "docs/archive/pre_sft_audit_2026_12_29.md#L19", "pre_sft_audit_2026_12_29.md", "Legacy friday_harness/tinsel_alpha rows are excluded by default in v4 builds."),
     ("librispeech_clean_gate", "docs/friday_mode_v4_sft_handoff.md#L81", "friday_mode_v4_sft_handoff.md", "Voice tower parity is monitored via librispeech_clean WER regression checks."),
     ("cache_prompt_slot", "PROGRESS.md#L43", "PROGRESS.md", "Live loop requests send cache_prompt=true with id_slot=0 for prefix reuse."),
     ("dhash_idle_threshold", "PROGRESS.md#L56", "PROGRESS.md", "AdaptiveScreenBuffer uses 64-bit dHash diffing to suppress idle screen ticks."),
@@ -706,7 +706,7 @@ def generate_track1_docked(
             u_tr = f"Elimina {src_rel} (mándalo a la papelera)." if lang == "es" else f"Delete {src_rel}."
             records.append(_docked_record(
                 rec_id=_uid("t1_trash", f"opmode_delete:{old_name}:{i}"),
-                group_id=f"opmode_delete:{old_name}:{i}",
+                group_id=f"opmode_delete:{old_name}",
                 source="v4_procedural/opposite_mode_pairs",
                 category="docked_core24_ops",
                 system_prompt=sys_prompt,
@@ -800,7 +800,7 @@ def generate_track1_docked(
                 {"role": "user", "content": u_ld},
                 _asst_call("local_doc_search", {"query": doc_q, "max_results": 3}, "Local project question; use local_doc_search first."),
                 {"role": "tool", "content": json.dumps(ld_res, ensure_ascii=False)},
-                {"role": "assistant", "thinking": "", "content": f"Per `{doc_src}`: {doc_snip}"},
+                {"role": "assistant", "thinking": "", "content": f"Según `{doc_src}`: {doc_snip}" if lang == "es" else f"Per `{doc_src}`: {doc_snip}"},
             ],
         ))
 
@@ -845,7 +845,7 @@ def generate_track1_docked(
                 {"role": "tool", "content": json.dumps(ws_res, ensure_ascii=False)},
                 _asst_call("fetch_page", {"url": wurl, "max_chars": 2000}, "Fetch the primary source to confirm details before answering."),
                 {"role": "tool", "content": json.dumps(fp_res, ensure_ascii=False)},
-                {"role": "assistant", "thinking": fp_think, "content": f"{wsnip} (Source: {wtitle}, {wurl})"},
+                {"role": "assistant", "thinking": fp_think, "content": f"{wsnip} (Fuente: {wtitle}, {wurl})" if lang == "es" else f"{wsnip} (Source: {wtitle}, {wurl})"},
             ],
         ))
 
@@ -1065,14 +1065,14 @@ def generate_track2_real_gui_v4(
     microbatch_rows: int = 250,
     seed: int = 42,
 ) -> list[dict[str, Any]]:
-    """Re-wrap real verified screenshots from `processed_friday_v3` into v4 Friday Mode."""
-    v3_dir = ROOT / "data" / "processed_friday_v3"
-    if not v3_dir.is_dir():
+    """Re-wrap real verified screenshots from `data/processed_v1` into v4 Friday Mode."""
+    gui_dir = ROOT / "data" / "processed_v1"
+    if not gui_dir.is_dir():
         return []
 
     rng = random.Random(seed)
     candidates: list[dict[str, Any]] = []
-    for f in sorted((v3_dir / "train").glob("*.parquet")):
+    for f in sorted((gui_dir / "train").glob("*.parquet")):
         tbl = pq.read_table(f, columns=["id", "source", "category", "images_json", "messages_json"])
         d = tbl.to_pydict()
         for rid, src, cat, im_j, mj in zip(d["id"], d["source"], d["category"], d["images_json"], d["messages_json"]):
@@ -1242,7 +1242,7 @@ def generate_track3_friday_mechanics(
         )
         records.append({
             "id": _uid("t3_del", f"{old_name}:{i}"),
-            "group_id": f"opmode_delete:{old_name}:{i}",
+            "group_id": f"opmode_delete:{old_name}",
             "source": "v4_procedural/opposite_mode_pairs",
             "category": "friday_mode_v4_mechanics",
             "mode": "friday_mode",
@@ -1265,7 +1265,7 @@ def generate_track3_friday_mechanics(
         )
         records.append({
             "id": _uid("t3_wait", f"{app}:{secs}:{i}"),
-            "group_id": f"t3_wait:{app}:{i}",
+            "group_id": f"t3_wait:{app}",
             "source": "v4_procedural/friday_mode_mechanics",
             "category": "friday_mode_v4_mechanics",
             "mode": "friday_mode",
@@ -1587,7 +1587,7 @@ def generate_v4_all(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Generate zero-teacher procedural v4 dataset JSONL.")
-    parser.add_argument("--out", default=str(ROOT / "data" / "raw" / "v4_procedural.jsonl"))
+    parser.add_argument("--out", default=str(ROOT / "data" / "raw" / "openfriday_procedural.jsonl"))
     parser.add_argument("--pairs-per-family", type=int, default=80)
     parser.add_argument("--max-click-rows", type=int, default=2400)
     parser.add_argument("--highlight-rows", type=int, default=600)

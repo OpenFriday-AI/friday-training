@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare Q4_K_M (e.g. OpenFriday llama-server) vs BF16 eval runs for RQ4 quantization rescue.
+"""Compare Q4_K_M (e.g. OpenFriday llama-server) vs BF16 eval runs for Phase 3 quantization rescue.
 
 Computes:
   - quant_gap     = BF16 - Q4_base
@@ -11,7 +11,7 @@ Usage:
     --bf16 eval_runs/0lora_glm_damp_t1/summary.json \
     --q4-base eval_runs/openfriday_q4km_base/summary.json \
     --q4-loop eval_runs/openfriday_q4km_t2/summary.json \
-    --json-out eval_runs/rq4_quant_gap.json
+    --json-out eval_runs/phase3_quant_gap.json
 """
 
 from __future__ import annotations

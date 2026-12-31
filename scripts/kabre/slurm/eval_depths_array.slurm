@@ -24,7 +24,7 @@
 #   sbatch scripts/kabre/slurm/eval_depths_array.slurm
 #
 #   # Any other adapter + custom run prefix:
-#   ADAPTER=runs/train_0lora_loopres_adamw/best_adapter TAG=0lora_loopres \
+#   ADAPTER=runs/phase1_0lora_loopres/best_adapter TAG=phase1_0lora_loopres \
 #     sbatch scripts/kabre/slurm/eval_depths_array.slurm
 #
 #   # Quick Tier-1 only (7 benchmarks) on nukwa-l40s (4h):

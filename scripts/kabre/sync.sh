@@ -60,28 +60,20 @@ push_code() {
 }
 
 push_data() {
-  echo "=== Syncing data/processed + images.tar -> ${KABRE_HOST}:${REMOTE_DATA} ==="
+  echo "=== Syncing data/processed_v1 + data/bundles/images.tar -> ${KABRE_HOST}:${REMOTE_DATA} ==="
   ensure_remote_dirs
   rsync -avP -e "${RSYNC_SSH}" \
-    "${LOCAL_ROOT}/data/processed" \
+    "${LOCAL_ROOT}/data/processed_v1" \
     "${KABRE_HOST}:${REMOTE_DATA}/data/"
 
-  if [ -f "${LOCAL_ROOT}/data/modal_bundle/images.tar" ]; then
+  if [ -f "${LOCAL_ROOT}/data/bundles/images.tar" ]; then
     rsync -avP -e "${RSYNC_SSH}" \
-      "${LOCAL_ROOT}/data/modal_bundle/images.tar" \
+      "${LOCAL_ROOT}/data/bundles/images.tar" \
       "${KABRE_HOST}:${REMOTE_DATA}/images.tar"
   else
-    echo "[warn] ${LOCAL_ROOT}/data/modal_bundle/images.tar not found."
-    echo "       Run 'python scripts/pack_data_bundle.py' first if multimodal training needs images."
+    echo "[warn] ${LOCAL_ROOT}/data/bundles/images.tar not found."
+    echo "       Run '.venv/bin/python scripts/data/pack_data_bundle.py' first if multimodal training needs images."
   fi
-}
-
-push_data_v2() {
-  echo "=== Syncing data/processed_v2 -> ${KABRE_HOST}:${REMOTE_DATA}/data/ ==="
-  ensure_remote_dirs
-  rsync -avP -e "${RSYNC_SSH}" \
-    "${LOCAL_ROOT}/data/processed_v2" \
-    "${KABRE_HOST}:${REMOTE_DATA}/data/"
 }
 
 push_benchmarks() {
@@ -137,7 +129,6 @@ pull_evals() {
 case "${cmd}" in
   push-code)       push_code ;;
   push-data)       push_data ;;
-  push-data-v2)    push_data_v2 ;;
   push-benchmarks) push_benchmarks ;;
   push-model)      push_model ;;
   push-runs)       push_runs ;;
@@ -150,8 +141,7 @@ Usage: bash scripts/kabre/sync.sh <command>
 
 Commands:
   push-code             Sync src/, configs/, scripts/, evals/, tests/ to ${REMOTE_WORK}
-  push-data             Sync data/processed/ + images.tar to ${REMOTE_DATA}
-  push-data-v2          Sync quarantined clean data/processed_v2/ to ${REMOTE_DATA}/data/
+  push-data             Sync data/processed_v1/ + data/bundles/images.tar to ${REMOTE_DATA}
   push-benchmarks       Sync data/benchmarks/ (~7.0 GB) to ${REMOTE_DATA}/data/benchmarks/
   push-model            Sync models/LFM3-Omni-2B/ (~4.2 GB) to ${REMOTE_DATA}/models/
   push-runs             Sync local trained adapters (runs/) to ${REMOTE_WORK}/runs/

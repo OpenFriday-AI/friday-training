@@ -21,16 +21,16 @@ We study a **zero-forgetting alternative**:
 
 ## 2. Primary Research Questions
 
-1. **RQ1 (0-LoRA Pure Recurrence):** How much reasoning and held-out NLL gain (`ΔNLL(T=1 → T)`) can a ~4 MB bridge alone unlock on a 100% frozen hybrid multimodal backbone?
-2. **RQ2 (Per-Loop LoRA vs. Capacity):** Does activating separate low-rank adapters per refinement pass (`loop_step ≥ 1`) unlock monotonic scaling through `T = 3` (and zero-shot `T = 4`) where 0-LoRA plateaus?
-3. **RQ3 (Recurrence vs. Standard LoRA):** At matched trainable parameter count, does recurrent depth + per-loop LoRA outperform standard `T = 1` LoRA while preserving zero forgetting across audio, video, image, and text?
-4. **RQ4 (Bridge Architecture, Optimizers & Quantization):** How do `glm_damp`, `gated`, `loopres`, and `open` bridges (plus `AdamW` vs. `Muon` / `Grokfast`) compare on stability, gate health, and `BF16` vs. `Q4_K_M` quantization rescue?
+1. **Pure Recurrence (0-LoRA):** How much reasoning and held-out NLL gain (`ΔNLL(T=1 → T)`) can a ~4 MB bridge alone unlock on a 100% frozen hybrid multimodal backbone?
+2. **Per-Loop LoRA vs. Capacity:** Does activating separate low-rank adapters per refinement pass (`loop_step ≥ 1`) unlock monotonic scaling through `T = 3` (and zero-shot `T = 4`) where 0-LoRA plateaus?
+3. **Recurrence vs. Standard LoRA:** At matched trainable parameter count, does recurrent depth + per-loop LoRA outperform standard `T = 1` LoRA while preserving zero forgetting across audio, video, image, and text?
+4. **Bridge Architecture, Optimizers & Quantization:** How do `glm_damp`, `gated`, `loopres`, and `open` bridges (plus `AdamW` vs. `Muon` / `Grokfast`) compare on stability, gate health, and `BF16` vs. `Q4_K_M` quantization rescue?
 
 ---
 
 ## 3. Controlled Experimental Matrix (Kabré L40S Sweep)
 
-All runs share identical data shards (`data/processed`, seed `42`, Rust-decontaminated) and identical frozen `LFM3-Omni-2B` base weights:
+All runs share identical data shards (`data/processed_v1`, seed `42`, Rust-decontaminated) and identical frozen `LFM3-Omni-2B` base weights:
 
 | Group | Condition | Purpose |
 |---|---|---|

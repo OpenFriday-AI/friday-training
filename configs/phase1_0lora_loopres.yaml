@@ -1,8 +1,8 @@
-# Run 1 (Primary): 0-LoRA Pure Recurrence + Gated Bridge (L7-L14) + AdamW
-# All 24 base layers + vision/audio encoders remain 100% frozen (~4.02 MB BF16 adapter).
+# Phase 1 — Pure Recurrence: 0-LoRA + LoopRes Bridge (W=2) + AdamW
+# Depth-attention residual bridge avoids scalar sigmoid gate collapse; T=1 bit-exact.
 seed: 42
 model_path: models/LFM3-Omni-2B
-output_dir: runs/train_0lora_gated_adamw
+output_dir: runs/phase1_0lora_loopres
 dtype: bfloat16
 gradient_checkpointing: true
 text_only: false
@@ -12,20 +12,20 @@ loop:
   loop_end: 15
   default_loops: 2
   max_loops: 3
-  bridge_type: gated
+  bridge_type: loop_res
   bridge_bottleneck: 512
-  gate_init_bias: 0.0
+  loop_res_window: 2
   use_lora: false
   freeze_base: true
 
 data:
   train_shards:
-    - data/processed/train/bucket_le_1k.parquet
-    - data/processed/train/bucket_1k_2k.parquet
-    - data/processed/train/bucket_2k_4k.parquet
-    - data/processed/train/bucket_4k_8k.parquet
+    - data/processed_v1/train/bucket_le_1k.parquet
+    - data/processed_v1/train/bucket_1k_2k.parquet
+    - data/processed_v1/train/bucket_2k_4k.parquet
+    - data/processed_v1/train/bucket_4k_8k.parquet
   val_shards:
-    - data/processed/val/val.parquet
+    - data/processed_v1/val/val.parquet
   max_length: 8192
   max_val_samples: 256
   num_workers: 4

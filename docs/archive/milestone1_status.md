@@ -1,3 +1,6 @@
+> [!NOTE]
+> **Historical snapshot — superseded by** [`../audit_processed_v1_2026_12_31.md`](../audit_processed_v1_2026_12_31.md) and [`../../README.md`](../../README.md). Retained for audit trail only.
+
 # Milestone 1 Status & Architecture Decisions
 
 **Target Backbone:** `LiquidAI/LFM3-Omni-2B` (local copy in `models/LFM3-Omni-2B/`)  

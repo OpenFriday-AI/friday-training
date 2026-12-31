@@ -9,7 +9,7 @@
 1. **`0-LoRA Loop` (Frozen-Base Baseline):** Freeze all 24 base layers and train only the loop bridge adapter (~5–15 MB). Verifies pure depth-scaling (`T=1 → T=2 → T=3`) with bit-for-bit `T=1` stock parity and zero multimodal risk.
 2. **`Full SFT + Loop` (Stage 1 Agentic + Recurrent Base):** Unfreeze the 24-layer text backbone (keep `vision_tower`, `audio_encoder`, and `depth_config` speech-output head frozen) with multimodal replay and train jointly with the loop bridge. Builds a strong full-rank agentic + looped base (bridging `LFM3-Omni-2B`'s missing `Agentic RL`); verify it beats Step 1 without vision/audio regression.
    - **Post-Step-2 Audio Alignment Gate:** Because Stage 1 contains text + `image_text` (no audio), run `librispeech_clean` (baseline `96.5%`) and a quick speech-output spot check immediately after Step 2. If audio accuracy/WER holds near baseline, proceed directly to Step 3; if it drifts, run a short audio-alignment replay pass (~2,000–3,000 samples / ~6–8% mix: `gpt-omni/VoiceAssistant-400K`, `openslr/librispeech_asr` `train.clean.100`/`train.other.500`, `lmms-lab-audio/ClothoAQA` / `txya900619/audiocaps-16k`, plus optional stock `LFM3-Omni-2B` self-distilled speech-out turns if TTS degrades) to re-anchor the 24-layer backbone to the frozen audio towers before Step 3.
-3. **Freeze Step 2 → `+ Per-Pass LoRA` (Depth / Stage 2 Specialization):** Freeze the SFT'd looped backbone from Step 2 and train lightweight per-pass LoRAs (comparing `t ≥ 2` only—preserving Step 2's `T=1` behavior—against all `t = 1..T`) for depth-specific specialization and/or Stage 2 `Jarvis/friday_harness` 89-tool specialization.
+3. **Freeze Step 2 → `+ Per-Pass LoRA` (Depth / Stage 2 Specialization):** Freeze the SFT'd looped backbone from Step 2 and train lightweight per-pass LoRAs (comparing `t ≥ 2` only—preserving Step 2's `T=1` behavior—against all `t = 1..T`) for depth-specific specialization and/or OpenFriday Core-24 + MCP specialization.
 
 ---
 
@@ -42,8 +42,8 @@ Run on every training ablation (bridge architecture, optimizer, `0-LoRA Loop` �
 
 | Benchmark | Source | Area | Metric |
 | :--- | :--- | :--- | :--- |
-| **Jarvis Daily Tasks 20** | `Jarvis/scripts/daily_tasks_20.json` | End-to-end OpenFriday desktop harness | Auditor pass@1, tokens, latency |
-| **Jarvis Generalization** | `Jarvis/scripts/daily_tasks_generalization.json` | OOD OpenFriday desktop tasks | Auditor pass@1, tokens, latency |
+| **OpenFriday Daily Tasks 20** | `OpenFriday/scripts/daily_tasks_20.json` | End-to-end OpenFriday desktop harness | Auditor pass@1, tokens, latency |
+| **OpenFriday Generalization** | `OpenFriday/scripts/daily_tasks_generalization.json` | OOD OpenFriday desktop tasks | Auditor pass@1, tokens, latency |
 | **OSWorld-G** | `MMBench-GUI/OSWorld-G` (or `xlangai/OSWorld-G`) | Desktop GUI grounding | Click-in-bbox accuracy |
 | **MATH-500** | `HuggingFaceH4/MATH-500` | Harder math depth scaling | Exact match |
 | **MBPP+** | `evalplus/mbppplus` | Coding coverage | pass@1 |
@@ -62,7 +62,7 @@ All benchmarks are downloaded and prepped into `data/benchmarks/` (gitignored):
 
 ```text
 data/benchmarks/
-├── jarvis/
+├── openfriday/
 │   ├── daily_tasks_20.json
 │   └── daily_tasks_generalization.json
 ├── tier1/

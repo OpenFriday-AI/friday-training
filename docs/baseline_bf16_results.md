@@ -4,7 +4,8 @@
 **Model:** `LiquidAI/LFM3-Omni-2B` (BF16, `T=1`, greedy `temperature=0.0`)  
 **Runner:** `evals/run_benchmarks.py`  
 **Artifacts:** `runs/baseline_bf16/summary.json` + per-sample JSONL checkpoints (`13,258` samples across all 15 Tier 1 & Tier 2 public benchmarks)  
-**Execution:** `humaneval_plus` and `mbpp_plus` evaluated locally via `llama-server`; remaining 13 benchmarks evaluated via Liquid AI's OpenAI-compatible API (`https://api.liquid.ai/openai/v1`, `model=lfm3-omni-2b`, `--workers 16`).
+**Execution:** `humaneval_plus` and `mbpp_plus` evaluated locally via `llama-server`; remaining 13 benchmarks evaluated via Liquid AI's OpenAI-compatible API (`https://api.liquid.ai/openai/v1`, `model=lfm3-omni-2b`, `--workers 16`).  
+> **Caveat (2026-12-30 audit):** Liquid AI's hosted API silently dropped the top-level OpenAI `tools` field on grounding tasks (`screenspot_v2`, `screenspot_pro`, `osworld_g`). Direct HF `AutoProcessor` BF16 `T=1` (same stock weights with native `<tools>`/`<tool_call>` XML) scores **`83.41%` on `screenspot_v2`** and **`14.29%` on `screenspot_pro`**. Always compare quantized/looped runs against **direct local BF16 `T=1`**, not the hosted API grounding numbers below.
 
 ---
 

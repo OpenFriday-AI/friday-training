@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#SBATCH --job-name=friday-eval-gate-v2
+#SBATCH --job-name=friday-phase1-gate
 #SBATCH --partition=nukwa-l40s
 #SBATCH --exclude=nukwa-00.cnca,nukwa-01.cnca,nukwa-02.cnca,nukwa-03.cnca
 #SBATCH --nodes=1
@@ -7,8 +7,8 @@
 #SBATCH --cpus-per-task=16
 #SBATCH --mem=96G
 #SBATCH --time=02:00:00
-#SBATCH --output=logs/eval_gate_%j.out
-#SBATCH --error=logs/eval_gate_%j.err
+#SBATCH --output=logs/phase1_gate_%j.out
+#SBATCH --error=logs/phase1_gate_%j.err
 #
 # Fast Tier-1 Eval Gate (~25-45 min on 1 L40S, nukwa-l40s) + automated diagnostic check.
 # Runs the 6 highest-signal benchmarks across LOOP_STEPS_LIST, then invokes check_eval_gate.py
@@ -17,21 +17,21 @@
 #
 # Usage (pass env vars BEFORE sbatch so Slurm --export doesn't split on commas):
 #   # Looped adapter gate (T=1,2,3):
-#   ADAPTER=runs/v2_loop_lora_gated_adamw/best_adapter \
-#   RUN_NAME=v2_loop_lora_gated \
+#   ADAPTER=runs/phase1_loop_lora_gated/best_adapter \
+#   RUN_NAME=phase1_loop_lora_gated \
 #   LOOP_STEPS_LIST="1,2,3" \
-#     sbatch scripts/kabre/slurm/eval_gate_v2.slurm
+#     sbatch scripts/kabre/slurm/phase1_eval_gate.slurm
 #
-#   # RQ3 T=1 Standard LoRA control:
-#   ADAPTER=runs/v2_control_t1_lora_r32_adamw/best_adapter \
-#   RUN_NAME=v2_control_t1_lora \
+#   # Non-recurrent T=1 LoRA control:
+#   ADAPTER=runs/phase1_control_t1_lora_r32/best_adapter \
+#   RUN_NAME=phase1_control_t1_lora_r32 \
 #   LOOP_STEPS_LIST="1" \
-#     sbatch scripts/kabre/slurm/eval_gate_v2.slurm
+#     sbatch scripts/kabre/slurm/phase1_eval_gate.slurm
 set -euo pipefail
 
 export ONLY="${ONLY:-gsm8k,math500,mmstar,bfcl_v3,screenspot_v2,docvqa}"
 export LOOP_STEPS_LIST="${LOOP_STEPS_LIST:-1,2,3}"
-export RUN_NAME="${RUN_NAME:-gate_v2_${SLURM_JOB_ID:-local}}"
+export RUN_NAME="${RUN_NAME:-phase1_gate_${SLURM_JOB_ID:-local}}"
 
 PROJECT_DIR="${WORK_BASE:-/work/${USER}}/friday-loop-train"
 bash "${PROJECT_DIR}/scripts/kabre/slurm/eval.slurm"

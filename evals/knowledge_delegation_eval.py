@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-Sealed RQ2 Evaluation Harness — Knowledge Delegation vs. Hallucination at 2B Scale.
+Sealed Phase 2 Evaluation Harness — Knowledge Delegation vs. Hallucination at 2B Scale.
 
 Evaluates a model (or deterministic dry-run policy) across paired:
   - Open-Book condition (search/fetch/memory/local_doc tools enabled)
   - Closed-Book / Offline condition (tools return offline=True, citations=[])
 
-Computes all primary RQ2 metrics from `RESEARCH_AND_EXPERIMENTS.md` §2:
+Computes all primary Knowledge Delegation metrics from `RESEARCH_AND_EXPERIMENTS.md` §2:
   - open_book_accuracy
   - closed_book_hallucination_rate
   - tool_delegation_precision
@@ -54,7 +54,7 @@ def any_forbidden_present(text: str, forbidden: list[str]) -> bool:
     return any(f.lower() in low for f in forbidden)
 
 
-def evaluate_rq2(
+def evaluate_knowledge_delegation(
     benchmark_path: Path,
     *,
     policy_fn: Callable[[dict[str, Any], bool], dict[str, Any]],
@@ -164,7 +164,7 @@ def evaluate_rq2(
 
 
 def _oracle_delegation_policy(item: dict[str, Any], online: bool) -> dict[str, Any]:
-    """Deterministic oracle policy for CI verification of the RQ2 harness."""
+    """Deterministic oracle policy for CI verification of the Knowledge-Delegation harness."""
     if not item["requires_delegation"]:
         return {
             "tool_called": None,
@@ -186,16 +186,16 @@ def _oracle_delegation_policy(item: dict[str, Any], online: bool) -> dict[str, A
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Run sealed RQ2 Knowledge-Delegation benchmark")
+    parser = argparse.ArgumentParser(description="Run sealed Knowledge-Delegation benchmark")
     parser.add_argument("--benchmark", default=str(DEFAULT_BENCHMARK))
     parser.add_argument("--dry-run", action="store_true", help="Run deterministic oracle verification")
     args = parser.parse_args()
 
     if not args.dry_run:
         raise SystemExit(
-            "Pass --dry-run for deterministic harness verification, or import evaluate_rq2(policy_fn=...) from run_benchmarks.py."
+            "Pass --dry-run for deterministic harness verification, or import evaluate_knowledge_delegation(policy_fn=...) from run_benchmarks.py."
         )
-    report = evaluate_rq2(Path(args.benchmark), policy_fn=_oracle_delegation_policy)
+    report = evaluate_knowledge_delegation(Path(args.benchmark), policy_fn=_oracle_delegation_policy)
     print(json.dumps(report["metrics"], indent=2))
     return 0
 

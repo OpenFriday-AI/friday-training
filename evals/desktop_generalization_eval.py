@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Sealed RQ3 Evaluation Harness — Core 24 + MCP vs. Legacy 90 Desktop Generalization.
+Sealed Phase 3 Evaluation Harness — Core 24 + MCP vs. Legacy 90 Desktop Generalization.
 
 Deterministically evaluates tool-profile efficiency, schema compliance,
 tool-selection accuracy, and stale-frame recovery across `daily_tasks_20_v2`
@@ -60,7 +60,7 @@ def load_profile_tool_names(profile: str) -> set[str]:
     """.split())
 
 
-def evaluate_rq3_suite(
+def evaluate_desktop_generalization(
     suite_path: Path,
     *,
     profile: str,
@@ -130,21 +130,21 @@ def _deterministic_profile_runner(task: dict[str, Any], available: set[str]) -> 
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Run sealed RQ3 Desktop Generalization comparison (Core 24 + MCP vs Legacy 90)"
+        description="Run sealed Phase 3 Desktop Generalization comparison (Core 24 + MCP vs Legacy 90)"
     )
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
     if not args.dry_run:
         raise SystemExit(
-            "Pass --dry-run for deterministic profile comparison, or import evaluate_rq3_suite()."
+            "Pass --dry-run for deterministic profile comparison, or import evaluate_desktop_generalization()."
         )
 
     results = []
     for suite in DEFAULT_SUITES:
         for profile in ("core", "legacy"):
             results.append(
-                evaluate_rq3_suite(suite, profile=profile, runner_fn=_deterministic_profile_runner)
+                evaluate_desktop_generalization(suite, profile=profile, runner_fn=_deterministic_profile_runner)
             )
     print(json.dumps(results, indent=2))
     return 0

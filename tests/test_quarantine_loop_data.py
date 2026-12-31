@@ -93,8 +93,8 @@ def test_classify_row_reasons_flags_real_contamination_only() -> None:
 
 def test_run_quarantine_preserves_schema_and_writes_reports(tmp_path: Path) -> None:
     in_dir = tmp_path / "processed"
-    out_dir = tmp_path / "processed_v2"
-    q_dir = tmp_path / "quarantine_v2"
+    out_dir = tmp_path / "cleaned_out"
+    q_dir = tmp_path / "quarantine_out"
     (in_dir / "train").mkdir(parents=True)
     (in_dir / "val").mkdir(parents=True)
 

@@ -111,44 +111,57 @@ Full schema, platform default paths, and checkpoint-comparison guidance: **[docs
 
 ---
 
-## Target Repository Layout
+## Repository Layout
+
+> **Versioning note:** Dataset version (**`data/processed_v1/`** → **Friday v1**, next release `v1.5`) is distinct from the **OpenFriday harness contract version** (`v4.0.0` in `scripts/data/v4_friday_mode_contract.py`).
 
 ```text
-lfm3-loop-train/
-├── AGENTS.md                  # AI coding & ML engineering guidelines
+friday-loop-train/
+├── AGENTS.md                  # AI coding & ML guidelines (synced to Friday v1)
 ├── README.md
 ├── docs/
-│   ├── lfm3_schema.md         # Locked canonical LFM3-Omni-2B ChatML + multimodal schema
-│   ├── metrics.md             # KPI comparison guide & RunLedger metrics.json schema
-│   └── milestone1_status.md   # Milestone 1 completed/pending tracker & design decisions
+│   ├── audit_processed_v1_2026_12_31.md   # Current dataset & repo cleanup audit
+│   ├── running_on_kabre.md                # Primary HPC setup, Slurm arrays & eval gates
+│   ├── running_on_modal.md                # Backup Modal GPU runner guide
+│   ├── phase3_quant_and_openfriday_audit.md # Direct BF16 vs Q4_K_M quant-gap protocol
+│   ├── baseline_bf16_results.md           # Stock BF16 baseline (with hosted-API caveat)
+│   ├── benchmark_plan.md                  # 15 public + OpenFriday eval plan
+│   ├── docked_plan_v1.md                  # Docked planner v1 spec
+│   ├── friday_mode_v4_sft_handoff.md      # Frozen v4.0.0 Friday Mode contract handoff
+│   ├── lfm3_schema.md                     # Locked LFM3-Omni-2B ChatML + multimodal schema
+│   ├── metrics.md                         # KPI comparison guide & RunLedger schema
+│   ├── paper_plan.md                      # Research paper outline
+│   └── archive/                           # Superseded historical snapshots
 ├── configs/
-│   └── dataset_manifest.yaml  # Verified 15-source Milestone 1 manifest (seed=42)
+│   ├── dataset_manifest.yaml              # Verified raw open source manifest
+│   ├── benchmark_manifest.yaml            # Tier 1/2 + OpenFriday benchmark manifest
+│   ├── phase1_*.yaml                      # 5-way Phase 1 recurrent-depth matrix
+│   └── phase2_*.yaml                      # Phase 2 knowledge-heavy vs delegation-first
 ├── scripts/
-│   ├── download_datasets.py   # Streaming + selective GUI dataset downloader
-│   ├── prepare_dataset.py     # LFM3 normalization, Rust dedup/decontam & bucketed Parquet export
-│   └── verify_schema.py       # Local LFM3-Omni-2B chat_template.jinja verification
-├── rust_dataprep/             # PyO3 + Maturin + Rayon crate (dedup, decontam, schema validation)
-├── src/lfm3_loop/
-│   ├── modeling_loop.py       # LFM3 recurrent-depth wrapper & virtual cache manager
-│   ├── adapters.py            # Loop bridge adapter + per-pass LoRA modules
-│   ├── optimizers.py          # AdamW / Grokfast / Muon factory
-│   ├── train.py               # Single-GPU training loop (gradient checkpointing, BF16)
-│   └── export.py              # Adapter safetensors + GGUF conversion helpers
-├── evals/                     # Automated eval runners & KPI aggregator (`summarize_metrics.py`)
-└── tests/                     # Unit tests (rust_dataprep, cache isolation, loop equivalence)
+│   ├── data/                              # build_processed_v1, prepare_dataset, procedural gen, packer
+│   ├── kabre/                             # Primary HPC: setup.sh, sync.sh, slurm/*.slurm
+│   ├── modal/                             # Backup runner: modal_train.py
+│   └── teacher/                           # Inactive distillation template (excluded from v1)
+├── rust_dataprep/                         # PyO3 + Maturin + Rayon crate (dedup, decontam, schema)
+├── src/lfm3_loop/                         # Loop wrapper, bridges, LoRA modes, optimizers, train.py
+├── evals/                                 # Runners, gate checker, quant gap & KPI aggregator
+└── tests/                                 # Unit & parity tests
 ```
 
 ---
 
+## Compute Runners
+- **Kabré (CNCA, Primary):** [docs/running_on_kabre.md](docs/running_on_kabre.md) (`scripts/kabre/slurm/phase1_array.slurm`, `phase1_eval_gate.slurm`).
+- **Modal (Backup):** [docs/running_on_modal.md](docs/running_on_modal.md) (`scripts/modal/modal_train.py`).
+
 ## Roadmap
 
-### Milestone 1 — Data Engine & Evaluation Prep *(In Progress)*
-- [x] **Canonical LFM3-Omni-2B Schema:** Locked and verified against `models/LFM3-Omni-2B/chat_template.jinja` ([docs/lfm3_schema.md](docs/lfm3_schema.md), `scripts/verify_schema.py`).
+### Milestone 1 — Data Engine & Evaluation Prep *(Completed — Friday v1 Baseline Ready)*
+- [x] **Canonical LFM3-Omni-2B Schema:** Locked and verified against `models/LFM3-Omni-2B/chat_template.jinja` ([docs/lfm3_schema.md](docs/lfm3_schema.md), `scripts/data/verify_schema.py`).
 - [x] **Rust Data Engine (`rust_dataprep`):** Built `pyo3` + `maturin` + `rayon` crate with deterministic SHA-256 exact dedup, MinHash LSH near-dedup, n-gram contamination filtering, strict LFM3 schema validation, and length bucketing (`cargo test` + `pytest` passing).
-- [x] **Stage 1 General Multimodal + Agentic Dataset (`38,887` frozen paper split; `37,787` `processed_friday_v3` assistant split):** Downloaded, normalized, deduplicated, and decontaminated 15 sources into length-bucketed Parquet shards (`le_1k`, `1k_2k`, `2k_4k`, `4k_8k` + stratified `val`). Re-audit on 2026-12-29 confirmed **`0` 12-gram hits** against **`18,727` eval prompts** (including BFCL v3, BBH, and short ScreenSpot-Pro) and `0` token-audit errors on `processed_friday_v3`.
-- [x] **Benchmark & Evaluation Plan (BF16-First):** Locked in [docs/benchmark_plan.md](docs/benchmark_plan.md) + [configs/benchmark_manifest.yaml](configs/benchmark_manifest.yaml); downloaded & prepped all 15 public benchmarks + OpenFriday daily tasks into `data/benchmarks/` with Rust 12-gram contamination audit.
-- [x] **Stage 3 Core-24, Frozen `v4.0.0` Friday Mode & Zero-Teacher Procedural Dataset (`v4.0.1`):** Legacy `v3_harness_contract.py` (paper ablations) + frozen [v4_friday_mode_contract.py](scripts/data/v4_friday_mode_contract.py) (fingerprint `82858bfc...`, importing prompts/schemas/`tool-batch` GBNF directly from `OpenFriday`), zero-teacher generator (`scripts/data/generate_v4_procedural.py`) → **`data/processed_v4_procedural/` (`5,029` clean rows: `4,285` train / `744` val, `62` strictly editable text-input microbatches with `0` bogus menu/title-bar targets, `0` drops, `0` image overlap, `0` token-audit errors, SHA-256 verified)**, 4-pillar generator (`scripts/data/generate_stage3_trajectories.py`, teacher mode disabled by default), fixed 32K shard builder (`scripts/data/build_stage3_shards.py`), Suite B mixes (`configs/suite_b1_knowledge_heavy.yaml`, `configs/suite_b2_delegation_first.yaml`), sealed RQ2 & RQ3 harnesses, **`72 passed`** pytest suite, and [docs/pre_sft_audit_2026_12_29.md](docs/pre_sft_audit_2026_12_29.md).
-- [ ] **Stage 2/3 Combined Dataset Scaling (No-Teacher + VibeThinker SSP/MGPO):** Confirmed 2026-12-29: **no external teacher API**. Combine clean `processed_friday_v3` (excluding `friday_harness/tinsel_alpha` and fixing its `177` train/val image overlaps via image-grouped splitting) + `processed_v4_procedural` + open audio/delta-frame/drag data if collected, persist `group_id`/`mode` columns in Parquet, run perceptual image & sub-12-gram audits, then launch Option A Dual-Mode SFT and VibeThinker-style sandboxed MGPO/RLVR.
+- [x] **Single Canonical Dataset (`data/processed_v1/` — `43,058` clean rows, 2026-12-31):** Consolidated `general` (`38,036`), `openfriday_friday_mode` (`3,596`), `openfriday_docked` (`955`), and `knowledge_delegation` (`471`) with persisted `track` + `group_id` columns, TIR quarantine, zero `tinsel_alpha` / legacy tool calls, `thinking`+`content` decontamination, and Union-Find grouped train/val split (`0` image overlap, `0` `group_id` overlap, `0` procedural prompt overlap, `0` token-audit errors). Packed `4,117` unique images (`693.0 MB`) into `data/bundles/images.tar`. Full audit: [docs/audit_processed_v1_2026_12_31.md](docs/audit_processed_v1_2026_12_31.md).
+- [x] **Benchmark & Evaluation Suite (BF16-First):** Locked in [docs/benchmark_plan.md](docs/benchmark_plan.md) + [configs/benchmark_manifest.yaml](configs/benchmark_manifest.yaml); all 15 public benchmarks + `data/benchmarks/openfriday/` + `data/benchmarks/sealed/` ready.
+- [x] **Phase 1 & Phase 2 Clean Configs:** Replaced legacy `train_*.yaml` / `v2_*.yaml` / `suite_b*.yaml` with `configs/phase1_*.yaml` (5-way recurrent-depth matrix on `data/processed_v1/`) and `configs/phase2_*.yaml` (knowledge-heavy vs. delegation-first track weights). Retired teacher artifacts into inactive `scripts/teacher/`.
 
 ### Milestone 2 — Loop Prototype
 - [ ] Implement `Lfm3LoopedForCausalLM` / `Lfm3OmniLoopedForConditionalGeneration` with generic `T ≥ 1` virtual `ShortConv` + KV-cache slots (`L8–L15 × T`) and verify `T=1` matches stock `LFM3-Omni-2B` bit-for-bit.

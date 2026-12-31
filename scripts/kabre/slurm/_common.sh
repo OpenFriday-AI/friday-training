@@ -59,8 +59,8 @@ if [ "${STAGE_IN_SHM}" = "1" ] && [ -w "/dev/shm" ]; then
 
     if [ "${STAGE_TRAIN_DATA}" = "1" ]; then
       mkdir -p "${SHM_DIR}/data"
-      echo "[Kabre] Staging data/processed -> ${SHM_DIR}/data/processed ..."
-      cp -r "${DATA_DIR}/data/processed" "${SHM_DIR}/data/"
+      echo "[Kabre] Staging data/processed_v1 -> ${SHM_DIR}/data/processed_v1 ..."
+      cp -r "${DATA_DIR}/data/processed_v1" "${SHM_DIR}/data/"
 
       if [ -f "${DATA_DIR}/images.tar" ]; then
         echo "[Kabre] Unpacking images.tar -> ${SHM_DIR}/ ..."

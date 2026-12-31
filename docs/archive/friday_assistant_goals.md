@@ -1,10 +1,13 @@
+> [!NOTE]
+> **Historical snapshot — superseded by** [`../audit_processed_v1_2026_12_31.md`](../audit_processed_v1_2026_12_31.md) and [`../../README.md`](../../README.md). Retained for audit trail only.
+
 # Friday assistant goals and progress
 
 Updated 2026-12-29 · Frozen `v4.0.0` Dual-Mode contract ready, pre-SFT audit complete, no-teacher + VibeThinker SSP/MGPO plan locked
 
 **Goal — complete more real PC tasks correctly on the first try.** Friday should understand a spoken or typed request, use the right tools, read the screen when needed, verify the result and explain what happened. If the request is ambiguous or requires permission, asking the right question can be the correct outcome.
 
-This track begins after the [frozen-weight study](paper_plan.md). Archive its reference checkpoints, configs and results first. Its zero-forgetting requirement remains intact for that study. This plan allows the shared model to change. VibeThinker-3B provides the curriculum idea. The proposed student remains LFM3-Omni-2B.
+This track begins after the [frozen-weight study](../paper_plan.md). Archive its reference checkpoints, configs and results first. Its zero-forgetting requirement remains intact for that study. This plan allows the shared model to change. VibeThinker-3B provides the curriculum idea. The proposed student remains LFM3-Omni-2B.
 
 ## What counts as progress
 
@@ -20,7 +23,7 @@ This track begins after the [frozen-weight study](paper_plan.md). Archive its re
 - **Frozen research run.** At step 5,176 in `runs/train_0lora_glm_damp_adamw/metrics.jsonl`, validation NLL was 0.90795 / 0.69733 / 0.69737 for T=1/2/3. The second pass helped on loss. The third did not improve it. Friday task gains remain unproven.
 - **Data available.** [Milestone 1](milestone1_status.md) records 38,887 clean examples, including 104 verified Friday traces. The documented mix has text and image-text only. Audit actual PC screenshot coverage and add spoken examples before relying on it for voice retention.
 - **Historical Friday run.** `Jarvis/logs/daily_20_report.json` reports 17/20 first try, zero repaired passes and 44.28 s median elapsed time. It names LFM3-Omni-2B and uses a simulated desktop. Check endpoint provenance before treating this as a stock-model result. The [teacher record](milestone1_status.md) also reports 17/20. Do not count them as independent replications.
-- **Public reference.** The [BF16 report](baseline_bf16_results.md) records LibriSpeech clean 96.49% (1 − WER), OSWorld-G 31.57% and ScreenSpot-Pro 8.10% click accuracy. Rerun locally for matched comparisons. These metrics cannot establish end-to-end Friday performance.
+- **Public reference.** The [BF16 report](../baseline_bf16_results.md) records LibriSpeech clean 96.49% (1 − WER), OSWorld-G 31.57% and ScreenSpot-Pro 8.10% click accuracy. Rerun locally for matched comparisons. These metrics cannot establish end-to-end Friday performance.
 - **Pending.** No matched Friday specialization results are recorded here. Paper completion, training and release are separate milestones.
 
 ## Scorecard for the first experiment
@@ -53,7 +56,7 @@ Build a sealed set of at least 100 fresh workflows across unseen app layouts, fi
 
 ## Phase 0 — Prompt standardization and dataset alignment
 
-**Implemented and checked locally.** The local [LFM3 schema](lfm3_schema.md) uses `<think>` (124901) and `</think>` (124902). Each legacy thought tag takes three tokens. Use a native open prefix for reasoning and a closed empty pair for direct answers. Keep legacy input parsing for older ledgers. Never add a second reasoning wrapper to the visible answer.
+**Implemented and checked locally.** The local [LFM3 schema](../lfm3_schema.md) uses `<think>` (124901) and `</think>` (124902). Each legacy thought tag takes three tokens. Use a native open prefix for reasoning and a closed empty pair for direct answers. Keep legacy input parsing for older ledgers. Never add a second reasoning wrapper to the visible answer.
 
 The harness shares a 44-token core across the fallback, Hermes executor and specialist prompts. Give each step only its active role, relevant tools and live context. Keep planner JSON, visual actions and verifier JSON separate. The standalone fallback now uses 264 tokens including tool signatures, down from 1,090 with the same local tokenizer. That measurement excludes user input and dynamic context. It does not establish a latency or accuracy gain.
 
@@ -73,7 +76,7 @@ Run from `friday-loop-train` with the sibling `Jarvis` checkout, the existing pr
 .venv/bin/python -m pytest -q tests/test_friday_alignment.py tests/test_dataprep.py
 ```
 
-Choose an unused output directory on subsequent builds. The builder reads the existing split assignments, checks native tokens, normalizes the Friday ledger subset, renders through the local chat template and reassigns length buckets. It checks required and unknown argument names, Rust schema validation, 12-gram overlap against the available evaluation prompts (including the sealed v2 suite `Jarvis/scripts/daily_tasks_v2.json`) and matching runtime schema text. The report records skipped IDs, reasons and shard hashes. The [token audit](lfm3_schema.md) explains every delimiter, the exact assistant header, and the loss-mask tests. The builder and audit both need to pass before using a new version. No benchmark inference is involved.
+Choose an unused output directory on subsequent builds. The builder reads the existing split assignments, checks native tokens, normalizes the Friday ledger subset, renders through the local chat template and reassigns length buckets. It checks required and unknown argument names, Rust schema validation, 12-gram overlap against the available evaluation prompts (including the sealed v2 suite `Jarvis/scripts/daily_tasks_v2.json`) and matching runtime schema text. The report records skipped IDs, reasons and shard hashes. The [token audit](../lfm3_schema.md) explains every delimiter, the exact assistant header, and the loss-mask tests. The builder and audit both need to pass before using a new version. No benchmark inference is involved.
 
 | Split | All retained rows | Friday rows | With tool schemas | Text-only GUI actions |
 | --- | ---: | ---: | ---: | ---: |

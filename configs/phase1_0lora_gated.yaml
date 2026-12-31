@@ -1,8 +1,8 @@
-# RQ1 (v2 clean data): 0-LoRA Pure Recurrence + LoopRes (W=2) + AdamW
-# Depth-attention residual bridge avoids scalar sigmoid gate collapse; T=1 bit-exact.
+# Phase 1 — Pure Recurrence: 0-LoRA + Gated Bridge (L7-L14) + AdamW
+# T=1 remains bit-for-bit identical to stock LFM3-Omni-2B; gate-collapse kill-switch enabled.
 seed: 42
 model_path: models/LFM3-Omni-2B
-output_dir: runs/v2_0lora_loopres_adamw
+output_dir: runs/phase1_0lora_gated
 dtype: bfloat16
 gradient_checkpointing: true
 text_only: false
@@ -12,20 +12,20 @@ loop:
   loop_end: 15
   default_loops: 2
   max_loops: 3
-  bridge_type: loop_res
+  bridge_type: gated
   bridge_bottleneck: 512
-  loop_res_window: 2
+  gate_init_bias: 0.0
   use_lora: false
   freeze_base: true
 
 data:
   train_shards:
-    - data/processed_v2/train/bucket_le_1k.parquet
-    - data/processed_v2/train/bucket_1k_2k.parquet
-    - data/processed_v2/train/bucket_2k_4k.parquet
-    - data/processed_v2/train/bucket_4k_8k.parquet
+    - data/processed_v1/train/bucket_le_1k.parquet
+    - data/processed_v1/train/bucket_1k_2k.parquet
+    - data/processed_v1/train/bucket_2k_4k.parquet
+    - data/processed_v1/train/bucket_4k_8k.parquet
   val_shards:
-    - data/processed_v2/val/val.parquet
+    - data/processed_v1/val/val.parquet
   max_length: 8192
   max_val_samples: 256
   num_workers: 4
@@ -51,3 +51,7 @@ training:
   log_every: 10
   eval_every: 250
   save_every: 250
+  abort_on_gate_collapse: true
+  gate_collapse_threshold: 0.05
+  gate_collapse_patience: 5
+  gate_collapse_min_step: 250

@@ -1,3 +1,6 @@
+> [!NOTE]
+> **Historical snapshot — superseded by** [`../audit_processed_v1_2026_12_31.md`](../audit_processed_v1_2026_12_31.md) and [`../../README.md`](../../README.md). Retained for audit trail only.
+
 # Loop Data Quarantine (`data/processed_v2`, 2026-12-30)
 
 ## Why This Exists

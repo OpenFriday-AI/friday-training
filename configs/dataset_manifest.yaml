@@ -1,12 +1,13 @@
-# Milestone 1 Dataset Manifest — General Multimodal + Agentic SFT for LFM3-Omni-2B
-# Verified against Hugging Face Hub (all ungated, exact configs/splits/archives)
-# Target total: ~40,000 clean samples after dedup (~48,000 raw sampled)
+# Friday v1 Dataset Manifest — Raw Open Sources for LFM3-Omni-2B (`data/processed_v1/`)
+# Verified against Hugging Face Hub (exact configs/splits/archives)
+# Built cleanly into ONE canonical dataset: `data/processed_v1/` via `scripts/data/build_processed_v1.py`
+# (combines `general` open sources below + `openfriday_procedural.jsonl`, tagged with `track` & `group_id`).
 #
-# Mix ratios:
-#   35% Multi-Turn Tool Calling & Error Recovery (16,800 raw)
-#   25% Terminal / FileOps / Coding Trajectories  (12,000 raw)
-#   20% General Assistant & Reasoning Replay      ( 9,600 raw)
-#   20% Computer Use / GUI Grounding              ( 9,600 raw)
+# General mix target (~37K clean after TIR quarantine, dedup & 12-gram/10-gram decontamination):
+#   ~38% Multi-Turn Tool Calling & Error Recovery
+#   ~29% General Assistant & Reasoning Replay (excl. numinamath_tir fake ```output blocks)
+#   ~23% Computer Use / GUI Grounding
+#   ~10% Terminal / FileOps / Coding Trajectories
 
 seed: 42
 target_total_samples: 40000
@@ -51,7 +52,7 @@ datasets:
     modality: text
     split: train
     max_samples: 1500
-    notes: "Strict JSON schema discipline & parallel calls (accepted gated repo)"
+    notes: "Strict JSON schema discipline & parallel calls (gated HF repo)"
 
   - name: hermes_fc_v1
     mode: hf_stream

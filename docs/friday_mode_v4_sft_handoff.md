@@ -1,6 +1,6 @@
 # Friday Mode — SFT Handoff Contract (`friday-loop-train`)
 
-**Status:** Frozen `v4.0.0` contract landed in `friday-loop-train/scripts/data/v4_friday_mode_contract.py` (2026-12-29, SHA-256 fingerprint `82858bfc11b248b78157c70b197c6be83793668cf6d46e4b7f045977b5c437da`) with cross-repo byte-for-byte parity tests in `tests/test_v4_contract_parity.py`. Legacy `v3_harness_contract.py` remains untouched for paper ablations. See [pre_sft_audit_2026_12_29.md](pre_sft_audit_2026_12_29.md) for pre-SFT bugs to fix before generating shards.
+**Status:** Frozen `v4.0.0` contract landed in `friday-loop-train/scripts/data/v4_friday_mode_contract.py` (2026-12-29, SHA-256 fingerprint `82858bfc11b248b78157c70b197c6be83793668cf6d46e4b7f045977b5c437da`) with cross-repo byte-for-byte parity tests in `tests/test_v4_contract_parity.py`. Legacy `v3_harness_contract.py` remains untouched for historical ablations. See [archive/pre_sft_audit_2026_12_29.md](archive/pre_sft_audit_2026_12_29.md) (historical) and [audit_processed_v1_2026_12_31.md](audit_processed_v1_2026_12_31.md) (current `data/processed_v1/`).
 
 ---
 
@@ -58,7 +58,7 @@ Notes:
   1. `"Previous frame (before last action):"` + image
   2. `"Current frame:"` + image
   3. Text block above
-  *(Note: `data/processed_friday_v3` currently has `0` delta-frame pairs and `0` audio rows; see [pre_sft_audit_2026_12_29.md](pre_sft_audit_2026_12_29.md).)*
+  *(Note: `data/processed_v1/` currently has `0` delta-frame pairs and `0` audio rows; see [audit_processed_v1_2026_12_31.md](audit_processed_v1_2026_12_31.md).)*
 
 ---
 

@@ -143,4 +143,4 @@ def audit(folder):
 
 
 if __name__ == "__main__":
-    audit(Path(sys.argv[1]) if len(sys.argv)>1 else ROOT/"data/processed_friday_v3")
+    audit(Path(sys.argv[1]) if len(sys.argv)>1 else ROOT/"data/processed_v1")

@@ -1,9 +1,9 @@
-# RQ2 Ablation (v2 clean data): Shared-Loop LoRA (rank=16, loop_step >= 1) + Gated Bridge
+# Phase 1 — Shared-Loop LoRA (Ablation): r=16 (loop_step >= 1) + Gated Bridge
 # Reuses one shared (A, B) adapter across refinement passes t >= 1; T=1 remains bit-exact.
-# Isolates per-pass specialization (v2_loop_lora_gated.yaml) vs. shared refinement capacity.
+# Isolates per-pass specialization (phase1_loop_lora_gated.yaml) vs. shared refinement capacity.
 seed: 42
 model_path: models/LFM3-Omni-2B
-output_dir: runs/v2_shared_loop_lora_gated_adamw
+output_dir: runs/phase1_shared_loop_lora_gated
 dtype: bfloat16
 gradient_checkpointing: true
 text_only: false
@@ -25,12 +25,12 @@ loop:
 
 data:
   train_shards:
-    - data/processed_v2/train/bucket_le_1k.parquet
-    - data/processed_v2/train/bucket_1k_2k.parquet
-    - data/processed_v2/train/bucket_2k_4k.parquet
-    - data/processed_v2/train/bucket_4k_8k.parquet
+    - data/processed_v1/train/bucket_le_1k.parquet
+    - data/processed_v1/train/bucket_1k_2k.parquet
+    - data/processed_v1/train/bucket_2k_4k.parquet
+    - data/processed_v1/train/bucket_4k_8k.parquet
   val_shards:
-    - data/processed_v2/val/val.parquet
+    - data/processed_v1/val/val.parquet
   max_length: 8192
   max_val_samples: 256
   num_workers: 4

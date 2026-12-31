@@ -1,4 +1,4 @@
-# RQ4 Audit: OpenFriday `llama-server` (`Q4_K_M`) vs. Direct BF16 (`T=1`)
+# Phase 3 Audit: OpenFriday `llama-server` (`Q4_K_M`) vs. Direct BF16 (`T=1`)
 
 ## Findings From `OpenFriday/` Source Inspection (2026-12-30)
 
@@ -12,7 +12,7 @@
    - `baseline_bf16` ran grounding through **Liquid AI's hosted API**, which silently dropped the top-level OpenAI `tools` field (`docs/baseline_bf16_results.md#L54`), forcing freeform `click(x, y)` / bbox outputs (`screenspot_v2`: `77.12%` rescored; `screenspot_pro`: `8.73%` rescored).
    - Direct HF `AutoProcessor` BF16 passes the native `<tools>` / `<tool_call>` XML schema and yields **`83.41%` on `screenspot_v2`** and **`14.29%` on `screenspot_pro`** with **zero training** (exact same frozen stock weights).
 
-## Apples-to-Apples RQ4 Quantization-Gap Protocol
+## Apples-to-Apples Quantization-Gap Protocol
 
 Measure the **real** `BF16 → Q4_K_M` drop using the exact same `evals/run_benchmarks.py` runner and patched parsers (do **not** compare against the hosted API `baseline_bf16`):
 
@@ -31,14 +31,14 @@ Measure the **real** `BF16 → Q4_K_M` drop using the exact same `evals/run_benc
 .venv/bin/python evals/compare_quant_gap.py \
   --bf16 eval_runs/<bf16_t1_run>/summary.json \
   --q4-base eval_runs/openfriday_q4km_base/summary.json \
-  --json-out eval_runs/rq4_quant_gap.json
+  --json-out eval_runs/phase3_quant_gap.json
 
 # With looped Q4_K_M results:
 .venv/bin/python evals/compare_quant_gap.py \
   --bf16 eval_runs/<bf16_t1_run>/summary.json \
   --q4-base eval_runs/openfriday_q4km_base/summary.json \
   --q4-loop eval_runs/<q4km_t2_run>/summary.json \
-  --json-out eval_runs/rq4_quant_rescue.json
+  --json-out eval_runs/phase3_quant_rescue.json
 ```
 
 ## Quick OpenFriday Check (no training required)

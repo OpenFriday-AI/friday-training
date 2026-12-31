@@ -9,7 +9,7 @@ Checks a run (single depth or multi-depth `<tag>_t{1,2,3}`) for:
   - Same-weights `Δ(T=2 - T=1)` / `Δ(T=3 - T=1)` accuracy scoreboard
 
 Usage:
-  python evals/check_eval_gate.py --eval-dir eval_runs --run-name v2_loop_lora_gated --depths 1,2,3
+  python evals/check_eval_gate.py --eval-dir eval_runs --run-name phase1_loop_lora_gated --depths 1,2,3
   python evals/check_eval_gate.py --eval-dir eval_runs --run-name 0lora_glm_damp --depths 1,2,3 --strict
 """
 

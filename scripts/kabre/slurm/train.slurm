@@ -15,22 +15,22 @@
 #
 # Usage:
 #   # Launch a run (48h nukwa-long):
-#   sbatch --export=ALL,CONFIG=configs/train_0lora_gated.yaml \
+#   sbatch --export=ALL,CONFIG=configs/phase1_loop_lora_gated.yaml \
 #     scripts/kabre/slurm/train.slurm
 #
 #   # Launch on 24h nukwa partition instead:
-#   sbatch -p nukwa --time=24:00:00 --export=ALL,CONFIG=configs/train_0lora_gated.yaml \
+#   sbatch -p nukwa --time=24:00:00 --export=ALL,CONFIG=configs/phase1_loop_lora_gated.yaml \
 #     scripts/kabre/slurm/train.slurm
 #
 #   # Resume an interrupted run:
-#   sbatch --export=ALL,CONFIG=configs/train_0lora_gated.yaml,RESUME=1 \
+#   sbatch --export=ALL,CONFIG=configs/phase1_loop_lora_gated.yaml,RESUME=1 \
 #     scripts/kabre/slurm/train.slurm
 set -euo pipefail
 
 PROJECT_DIR="${WORK_BASE:-/work/${USER}}/friday-loop-train"
 source "${PROJECT_DIR}/scripts/kabre/slurm/_common.sh"
 
-CONFIG_REL="${CONFIG:-configs/train_0lora_gated.yaml}"
+CONFIG_REL="${CONFIG:-configs/phase1_loop_lora_gated.yaml}"
 CONFIG_PATH="${PROJECT_DIR}/${CONFIG_REL}"
 NUM_WORKERS="${NUM_WORKERS:-8}"
 RESUME="${RESUME:-0}"

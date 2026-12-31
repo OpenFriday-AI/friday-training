@@ -149,7 +149,7 @@ The opening function and argument tokens include the equals sign. The model supp
 
 ### Checks before assistant SFT
 
-1. Keep the frozen study and earlier assistant shards intact. Build into a fresh directory using the commands in [Friday goals](friday_assistant_goals.md).
+1. Keep the frozen study and earlier assistant shards intact. Build into a fresh directory using the commands in [Friday goals](archive/friday_assistant_goals.md).
 2. Run `python -m scripts.data.audit_friday_tokens data/processed_friday_checked` from the training checkout. This is a local CPU check. It verifies the manifest inventory and hashes, re-encodes rendered text, compares structural token order, checks text-only token counts and checks each assistant prefix.
 3. Verify every output action against the structured call in the same assistant turn. One native function name and its parameter names must match the recorded call. Check each name against the available definitions and reject missing required or unknown arguments. A Python-style function inside a tool-call wrapper is invalid. A GUI action in the separate Python GUI mode remains valid.
 4. Check the loss mask with the real tokenizer in `tests/test_friday_alignment.py`. System definitions, user turns, tool observations and padding are context only. Supervise assistant reasoning delimiters, assistant calls, visible replies and their turn ends. An empty assistant prefix now raises an error rather than enabling loss over the entire conversation.

@@ -5,7 +5,7 @@ Build, Deduplicate, Decontaminate, and Audit Stage-3 Parquet Shards (`friday-loo
 Takes Stage-3 synthetic JSONL shards (and optional anonymized `friday-metrics-server`
 exports), renders them using the official `LFM3-Omni-2B` chat template, enforces the
 32,768-token context budget, runs `rust_dataprep` (SHA-256 exact dedup, 5-gram MinHash
-LSH 0.85, 12-gram benchmark decontamination across all public + sealed RQ2/RQ3 eval
+LSH 0.85, 12-gram benchmark decontamination across all public + sealed eval
 suites), writes length-bucketed Parquet shards + `dataset_report.json`, and validates
 every row with `audit_friday_tokens.check_row`.
 """
@@ -105,7 +105,7 @@ def _render_record(rec: dict[str, Any], tokenizer: Any) -> dict[str, Any]:
     images = list(rec.get("images") or [])
     if images:
         # Preserve caller-supplied exact multimodal token_count (e.g. from LFM3
-        # processor or re-wrapped processed_friday_v3 row) when >= text length;
+        # processor or re-wrapped processed_v1 row) when >= text length;
         # otherwise add conservative vision-token allowance per image so shards
         # never silently under-bucket multimodal rows.
         provided_tc = rec.get("vision_token_count")
@@ -321,7 +321,7 @@ def main() -> int:
     )
     parser.add_argument(
         "--out-dir",
-        default=str(ROOT / "data" / "processed_stage3_v1"),
+        default=str(ROOT / "data" / "processed_v1"),
         help="Output directory for Parquet shards and dataset_report.json",
     )
     parser.add_argument(

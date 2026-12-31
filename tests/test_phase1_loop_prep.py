@@ -59,13 +59,13 @@ def test_per_pass_shared_loop_and_all_passes_lora_modes() -> None:
             assert not torch.equal(out_p1, mod(x))
 
 
-def test_v2_configs_validate_and_point_to_processed_v2() -> None:
+def test_phase1_configs_validate_and_point_to_processed_v1() -> None:
     expected = [
-        "v2_control_t1_lora.yaml",
-        "v2_0lora_gated.yaml",
-        "v2_0lora_loopres.yaml",
-        "v2_loop_lora_gated.yaml",
-        "v2_shared_loop_lora_gated.yaml",
+        "phase1_control_t1_lora_r32.yaml",
+        "phase1_0lora_gated.yaml",
+        "phase1_0lora_loopres.yaml",
+        "phase1_loop_lora_gated.yaml",
+        "phase1_shared_loop_lora_gated.yaml",
     ]
     for fn in expected:
         cfg_path = _ROOT / "configs" / fn
@@ -74,12 +74,12 @@ def test_v2_configs_validate_and_point_to_processed_v2() -> None:
         loop_cfg = LoopConfig.from_dict(raw["loop"])
         loop_cfg.validate(24)
         for shard in raw["data"]["train_shards"] + raw["data"]["val_shards"]:
-            assert shard.startswith("data/processed_v2/"), f"{fn} points outside data/processed_v2: {shard}"
+            assert shard.startswith("data/processed_v1/"), f"{fn} points outside data/processed_v1: {shard}"
             assert (_ROOT / shard).is_file(), f"Missing shard referenced by {fn}: {shard}"
 
-    # Verify parameter-matched T=1 LoRA control matches 2x rank-16 in v2_loop_lora_gated
-    ctrl = yaml.safe_load((_ROOT / "configs/v2_control_t1_lora.yaml").read_text(encoding="utf-8"))
-    main = yaml.safe_load((_ROOT / "configs/v2_loop_lora_gated.yaml").read_text(encoding="utf-8"))
+    # Verify parameter-matched T=1 LoRA control matches 2x rank-16 in phase1_loop_lora_gated
+    ctrl = yaml.safe_load((_ROOT / "configs/phase1_control_t1_lora_r32.yaml").read_text(encoding="utf-8"))
+    main = yaml.safe_load((_ROOT / "configs/phase1_loop_lora_gated.yaml").read_text(encoding="utf-8"))
     assert ctrl["loop"]["lora_mode"] == "all_passes"
     assert ctrl["loop"]["lora_rank"] == main["loop"]["lora_rank"] * (main["loop"]["max_loops"] - 1)
 

@@ -1189,7 +1189,7 @@ def load_eval_contamination_texts(workspace_root: Path, base_dir: Path | None = 
     search_roots: list[Path] = []
     if openfriday_dir is not None:
         search_roots.append(openfriday_dir)
-    for fallback in (workspace_root / "OpenFriday", workspace_root / "Jarvis"):
+    for fallback in (workspace_root / "OpenFriday",):
         if fallback.is_dir() and fallback.resolve() not in [r.resolve() for r in search_roots]:
             search_roots.append(fallback)
 
@@ -1207,10 +1207,10 @@ def load_eval_contamination_texts(workspace_root: Path, base_dir: Path | None = 
             for it in _parse_json_or_jsonl(p):
                 _extract_prompt_strings(it, eval_texts, min_len=8)
 
-    # 2. All 15 public benchmarks + jarvis + sealed RQ2/RQ3 eval suites in data/benchmarks/
+    # 2. All 15 public benchmarks + openfriday + sealed eval suites in data/benchmarks/
     bench_root = (base_dir or Path.cwd()) / "data" / "benchmarks"
     if bench_root.is_dir():
-        for tier in ("tier1", "tier2", "jarvis", "sealed"):
+        for tier in ("tier1", "tier2", "openfriday", "sealed"):
             tdir = bench_root / tier
             if not tdir.is_dir():
                 continue
@@ -1256,6 +1256,9 @@ def dedup_key_text(rec: dict[str, Any], *, include_system: bool = False) -> str:
             )
         else:
             c_str = str(c or "")
+        thinking = str(m.get("thinking") or "").strip()
+        if thinking:
+            c_str = f"{thinking} {c_str}".strip()
         if m.get("tool_calls"):
             c_str += " " + json.dumps(m["tool_calls"], sort_keys=True, ensure_ascii=False)
         parts.append(f"{m['role']}:{c_str}")
@@ -1314,14 +1317,13 @@ def main() -> int:
     raw_root = base_dir / "data/raw"
     out_root = base_dir / "data/processed"
 
-    print("1. Loading & normalizing all raw sources (Stage 1 + Option B + verified Friday distill) ...")
+    print("1. Loading & normalizing open raw sources (Stage 1 + Option B; teacher distill excluded) ...")
     records: list[dict[str, Any]] = []
     records.extend(load_tool_calling_sources(raw_root))
     records.extend(load_terminal_coding_sources(raw_root))
     records.extend(load_assistant_replay_sources(raw_root))
     records.extend(load_gui_sources(raw_root, base_dir, seed=args.seed))
     records.extend(load_option_b_sources(raw_root, base_dir))
-    records.extend(load_friday_distill_sources(base_dir))
     raw_count = len(records)
     print(f"   -> Normalized {raw_count} candidate records ({time.time() - t0:.1f}s)")
 
