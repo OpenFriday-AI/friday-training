@@ -32,16 +32,33 @@ if [ -z "${KABRE_HOST:-}" ]; then
   echo "[ERROR] KABRE_HOST is not set. Define KABRE_USER and KABRE_HOST in .env (see .env.example)." >&2
   exit 1
 fi
-SSH_CMD=(ssh -p "${KABRE_PORT}")
-RSYNC_SSH="ssh -p ${KABRE_PORT}"
+# Reuse one SSH master connection so `push-all` (and back-to-back sync commands) prompt once.
+MUX_DIR="${XDG_RUNTIME_DIR:-${HOME}/.ssh}"
+mkdir -p "${MUX_DIR}"
+chmod 700 "${MUX_DIR}" 2>/dev/null || true
+CTRL_PATH="${MUX_DIR}/kabre_cm_%C"
+SSH_MUX_OPTS=(
+  -o ControlMaster=auto
+  -o "ControlPath=${CTRL_PATH}"
+  -o "ControlPersist=${SSH_CONTROL_PERSIST:-10m}"
+  -o ServerAliveInterval=30
+  -o ServerAliveCountMax=6
+)
+SSH_CMD=(ssh -p "${KABRE_PORT}" "${SSH_MUX_OPTS[@]}")
+RSYNC_SSH="ssh -p ${KABRE_PORT} -o ControlMaster=auto -o ControlPath=${CTRL_PATH} -o ControlPersist=${SSH_CONTROL_PERSIST:-10m} -o ServerAliveInterval=30 -o ServerAliveCountMax=6"
 REMOTE_WORK="${WORK_BASE:-/work/${KABRE_USER}}/friday-loop-train"
 REMOTE_DATA="${DATA_BASE:-/data/${KABRE_USER}}/friday-loop-train"
+REMOTE_DIRS_READY=0
 
 cmd="${1:-help}"
 shift || true
 
 ensure_remote_dirs() {
+  if [ "${REMOTE_DIRS_READY}" -eq 1 ]; then
+    return 0
+  fi
   "${SSH_CMD[@]}" "${KABRE_HOST}" "mkdir -p ${REMOTE_WORK}/logs ${REMOTE_WORK}/runs ${REMOTE_WORK}/eval_runs ${REMOTE_DATA}/data ${REMOTE_DATA}/models"
+  REMOTE_DIRS_READY=1
 }
 
 push_code() {
@@ -132,9 +149,10 @@ case "${cmd}" in
   push-benchmarks) push_benchmarks ;;
   push-model)      push_model ;;
   push-runs)       push_runs ;;
-  push-all)        push_code; push_data; push_benchmarks; push_model; push_runs ;;
+  push-all)        ensure_remote_dirs; push_code; push_data; push_benchmarks; push_model; push_runs ;;
   pull-runs)       pull_runs "$@" ;;
   pull-evals)      pull_evals ;;
+  close)           "${SSH_CMD[@]}" -O exit "${KABRE_HOST}" 2>/dev/null || true ;;
   *)
     cat <<EOF
 Usage: bash scripts/kabre/sync.sh <command>
@@ -148,6 +166,9 @@ Commands:
   push-all              Push code, data, benchmarks, model, and local adapters
   pull-runs [--full]    Download runs/ (adapters + metrics; add --full for latest_ckpt/)
   pull-evals            Download benchmark results (eval_runs/)
+  close                 Close the multiplexed SSH master connection early
+
+Note: Uses OpenSSH ControlMaster (1 login across push-all; persists ${SSH_CONTROL_PERSIST:-10m}).
 
 Environment overrides:
   KABRE_HOST=${KABRE_HOST}
