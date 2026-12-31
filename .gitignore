@@ -55,7 +55,7 @@ scripts/data/*
 !scripts/data/generate_v5_skydive.py
 !scripts/data/build_stage3_shards.py
 !scripts/data/build_processed_v1.py
-!scripts/data/build_processed_v2.py
+!scripts/data/build_v5_skydive_scaffold.py
 !scripts/data/pack_data_bundle.py
 !scripts/data/quarantine_loop_data.py
 !scripts/data/download_benchmarks.py

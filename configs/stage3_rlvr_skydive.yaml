@@ -1,24 +1,36 @@
-# Stage 3 Verifiable RL (GRPO / MGPO) — Dense UI Grounding + Sandboxed Reactive Control
-run_name: stage3_rlvr_skydive_v5
-init_checkpoint: runs/stage2_full_sft_v5_skydive/best_checkpoint
+# Friday v1 — Stage 3 MGPO ("Signal") + Offline Self-Distillation Target Config
+# NOTE: Trainer implementation (`src/lfm3_loop/mgpo.py`) is pending; this file locks the target spec.
+run_name: friday_v1_mgpo_signal
+init_checkpoint: runs/friday_v1_full_sft_t1/best_checkpoint
 contract_version: v5.0.0
+status: spec_only_trainer_pending
 
 rlvr:
   algorithm: mgpo
+  entropy_weighting: maxent_bernoulli
+  target_accuracy_band: [0.2, 0.8]
   group_size: 8
   kl_beta: 0.02
   max_response_tokens: 384
-  environments:
+  length_latency_shaping: long_to_short
+  curriculum:
     - name: dense_ui_grounding
+      verifier: cpu_deterministic
       reward: point_in_bbox_and_iou
       foveation_bonus: 0.15
       target_benchmarks: [screenspot_pro, osworld_g]
-    - name: reactive_sandbox
+    - name: voice_steering_and_tool_syntax
+      verifier: cpu_deterministic
+      reward: v5_xml_schema_draw_overlay_and_interrupted_pivot
+      target_benchmarks: [interrupted_pivot_compliance, draw_overlay_schema_valid]
+    - name: reactive_and_cross_app_sandbox
+      verifier: docker_sandbox
       docker_context: ../OpenFriday/docker
       reward: task_outcome_and_latency
       latency_budget_ms: 400
-    - name: cross_app_orchestration
-      reward: verified_artifact_and_mcp_compliance
+  offline_self_distillation:
+    enabled: true
+    quant_target: Q4_K_M
 
 gates:
   librispeech_clean_min: 0.955

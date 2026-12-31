@@ -11,7 +11,7 @@ Produces schema-verified, group-isolated JSONL records ready for
             100% real, never fabricated. Includes EN/ES (~75/25) phrasing.
   Track 2 — Friday Mode v4 Re-Wrapped Real Screenshots + Grounded `highlight`
             Re-wraps real GroundCUA / OS-Atlas / Mind2Web / MiniWoB screenshots
-            from `data/processed_v1` (excluding legacy `tinsel_alpha`)
+            from `data/archive_pre_v1` (excluding legacy `tinsel_alpha`)
             into the exact frozen `v4_friday_mode_contract` static prefix, and
             derives real-coordinate `highlight(x, y, label=...)` and input-box
             micro-batch rows (`click` -> `type_text` -> `press_key`).
@@ -1067,8 +1067,8 @@ def generate_track2_real_gui_v4(
     microbatch_rows: int = 250,
     seed: int = 42,
 ) -> list[dict[str, Any]]:
-    """Re-wrap real verified screenshots from `data/processed_v1` into v4 Friday Mode."""
-    gui_dir = ROOT / "data" / "processed_v1"
+    """Re-wrap real verified screenshots from `data/archive_pre_v1` into v4 Friday Mode."""
+    gui_dir = ROOT / "data" / "archive_pre_v1"
     if not gui_dir.is_dir():
         return []
 

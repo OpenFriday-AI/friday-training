@@ -38,7 +38,7 @@ STRICT_NO_INLINE_COMMENT_FILES: frozenset[str] = frozenset(
     {
         "scripts/data/v5_contract.py",
         "scripts/data/generate_v5_skydive.py",
-        "scripts/data/build_processed_v2.py",
+        "scripts/data/build_v5_skydive_scaffold.py",
         "scripts/data/docked_plan.py",
         "evals/check_skydive_gate.py",
         "scripts/verify.py",
@@ -288,12 +288,41 @@ def _check_markdown_links(root: Path) -> List[Violation]:
     return violations
 
 
+STALE_NAMING_RE = re.compile(r"\b(?:processed_v2|build_processed_v2|Friday\s+v2|friday_v2)\b", re.IGNORECASE)
+
+
+def _check_version_naming_drift(root: Path) -> List[Violation]:
+    skip_dirs = {".git", ".venv", "node_modules", "target", ".pytest_cache", "models", "data", "__pycache__"}
+    violations: List[Violation] = []
+    for ext in ("*.md", "*.yaml", "*.yml", "*.py"):
+        for path in sorted(root.rglob(ext)):
+            if any(part in skip_dirs for part in path.parts):
+                continue
+            rel = _rel(root, path)
+            if rel == "scripts/lint_guardrails.py":
+                continue
+            for lineno, line in enumerate(path.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
+                m = STALE_NAMING_RE.search(line)
+                if m:
+                    violations.append(
+                        Violation(
+                            rule="STALE_VERSION_NAMING",
+                            path=rel,
+                            line=lineno,
+                            message=f"Stale naming reference '{m.group(0)}' violates single Friday v1 / processed_v1 convention.",
+                            fix="Use `Friday v1`, `data/processed_v1/`, and `build_v5_skydive_scaffold.py`.",
+                        )
+                    )
+    return violations
+
+
 def run_guardrails(root: Path = ROOT) -> List[Violation]:
     violations: List[Violation] = []
     for path in _iter_python_files(root, SCAN_DIRS):
         violations.extend(_check_file(root, path))
     violations.extend(_check_feature_map(root))
     violations.extend(_check_markdown_links(root))
+    violations.extend(_check_version_naming_drift(root))
     return violations
 
 

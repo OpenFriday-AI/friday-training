@@ -3,7 +3,7 @@
 
 ## Verification Proof
 - Command: `.venv/bin/python scripts/verify.py all`
-- Dataset / eval proof (`verify.py dataset-audit --dataset-dir data/processed_v2` or `evals/check_skydive_gate.py`):
+- Dataset / eval proof (`verify.py dataset-audit --dataset-dir data/processed_v1` or `evals/check_skydive_gate.py`):
 ```text
 <!-- Paste concise verify.py JSON summary or scoreboard diff -->
 ```

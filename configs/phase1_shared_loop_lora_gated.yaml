@@ -1,4 +1,5 @@
-# Phase 1 — Shared-Loop LoRA (Ablation): r=16 (loop_step >= 1) + Gated Bridge
+# [PARKED POST-v1 R&D] Shared-Loop LoRA: r=16 (loop_step >= 1, L8-L15) + Gated Bridge
+# Not on the Friday v1 critical path; targets archived pre-v1 baseline shards.
 # Reuses one shared (A, B) adapter across refinement passes t >= 1; T=1 remains bit-exact.
 # Isolates per-pass specialization (phase1_loop_lora_gated.yaml) vs. shared refinement capacity.
 seed: 42
@@ -9,8 +10,8 @@ gradient_checkpointing: true
 text_only: false
 
 loop:
-  loop_start: 7
-  loop_end: 15
+  loop_start: 8
+  loop_end: 16
   default_loops: 2
   max_loops: 3
   bridge_type: gated
@@ -25,12 +26,12 @@ loop:
 
 data:
   train_shards:
-    - data/processed_v1/train/bucket_le_1k.parquet
-    - data/processed_v1/train/bucket_1k_2k.parquet
-    - data/processed_v1/train/bucket_2k_4k.parquet
-    - data/processed_v1/train/bucket_4k_8k.parquet
+    - data/archive_pre_v1/train/bucket_le_1k.parquet
+    - data/archive_pre_v1/train/bucket_1k_2k.parquet
+    - data/archive_pre_v1/train/bucket_2k_4k.parquet
+    - data/archive_pre_v1/train/bucket_4k_8k.parquet
   val_shards:
-    - data/processed_v1/val/val.parquet
+    - data/archive_pre_v1/val/val.parquet
   max_length: 8192
   max_val_samples: 256
   num_workers: 4

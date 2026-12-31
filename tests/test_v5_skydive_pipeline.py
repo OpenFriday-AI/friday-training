@@ -1,4 +1,4 @@
-"""End-to-end tests for the Friday v2 Skydive v5 dataset pipeline and promotion/kill gates."""
+"""End-to-end tests for the Friday v1 Skydive v5 dataset pipeline and promotion gates."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from evals.check_skydive_gate import evaluate_skydive_gate  # noqa: E402
-from scripts.data.build_processed_v2 import build_processed_v2  # noqa: E402
+from scripts.data.build_v5_skydive_scaffold import build_friday_v1_scaffold  # noqa: E402
 from scripts.data.generate_v5_skydive import generate_v5_skydive_records  # noqa: E402
 from scripts.data.v5_contract import CONTRACT_VERSION  # noqa: E402
 
@@ -33,13 +33,15 @@ def test_generate_v5_skydive_covers_all_six_buckets() -> None:
             assert rec["messages"][-1]["thinking"] == ""
 
 
-def test_build_processed_v2_grouped_split_and_report(tmp_path: Path) -> None:
+def test_build_friday_v1_scaffold_grouped_split_and_report(tmp_path: Path) -> None:
     from scripts.data.audit_friday_tokens import audit
 
-    out_dir = tmp_path / "processed_v2"
-    report = build_processed_v2(output_dir=out_dir, count_per_bucket=6, val_ratio=0.2, seed=42)
-    assert report["dataset_version"] == "processed_v2"
+    out_dir = tmp_path / "processed_v1"
+    report = build_friday_v1_scaffold(output_dir=out_dir, count_per_bucket=6, val_ratio=0.2, seed=42)
+    assert report["dataset_version"] == "processed_v1"
+    assert report["model_target"] == "Friday v1"
     assert report["contract_version"] == CONTRACT_VERSION
+    assert report["modality_summary"] == "text_only_scaffold"
     assert report["train_val_group_overlap"] == 0
     assert report["train_count"] > 0 and report["val_count"] > 0
     assert (out_dir / "dataset_report.json").exists()

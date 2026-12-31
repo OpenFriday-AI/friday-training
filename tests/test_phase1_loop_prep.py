@@ -74,8 +74,9 @@ def test_phase1_configs_validate_and_point_to_processed_v1() -> None:
         loop_cfg = LoopConfig.from_dict(raw["loop"])
         loop_cfg.validate(24)
         for shard in raw["data"]["train_shards"] + raw["data"]["val_shards"]:
-            assert shard.startswith("data/processed_v1/"), f"{fn} points outside data/processed_v1: {shard}"
+            assert shard.startswith("data/archive_pre_v1/"), f"{fn} should reference data/archive_pre_v1: {shard}"
             assert (_ROOT / shard).is_file(), f"Missing shard referenced by {fn}: {shard}"
+        assert loop_cfg.loop_start == 8 and loop_cfg.loop_end == 16
 
     # Verify parameter-matched T=1 LoRA control matches 2x rank-16 in phase1_loop_lora_gated
     ctrl = yaml.safe_load((_ROOT / "configs/phase1_control_t1_lora_r32.yaml").read_text(encoding="utf-8"))

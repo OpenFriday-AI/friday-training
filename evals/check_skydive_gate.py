@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Automated Skydive promotion and Phase 1 recurrent-depth kill-gate evaluator."""
+"""Automated Friday v1 promotion gate and optional post-v1 recurrent-depth evaluator."""
 
 from __future__ import annotations
 

@@ -1,7 +1,8 @@
-# Stage 2 Full-LM SFT on Frozen v5 Unified Skydive Contract (`data/processed_v2/`)
-run_name: stage2_full_sft_v5_skydive
+# Friday v1 — Stage 2 Full-LM T=1 SFT ("Spectrum") on Frozen v5 Contract (`data/processed_v1/`)
+run_name: friday_v1_full_sft_t1
 model_path: models/LFM3-Omni-2B
 contract_version: v5.0.0
+status: ready_after_multimodal_data
 
 training:
   mode: full_lm_sft
@@ -16,14 +17,13 @@ training:
   max_seq_len: 8192
   precision: bf16
   gradient_checkpointing: true
+  objective_note: Optimize for output diversity / Pass@K to prime Stage 3 MGPO.
 
 data:
   train_shards:
     - data/processed_v1/train/*.parquet
-    - data/processed_v2/train/*.parquet
   val_shards:
     - data/processed_v1/val/val.parquet
-    - data/processed_v2/val/val.parquet
   track_weights:
     openfriday_friday_mode: 2.5
     openfriday_docked: 2.0

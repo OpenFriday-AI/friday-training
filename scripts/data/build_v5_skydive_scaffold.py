@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Canonical builder for `data/processed_v2/` on the frozen v5 Unified Skydive Contract."""
+"""Canonical builder for the `Friday v1` (`v5` contract) `data/processed_v1/` scaffold."""
 
 from __future__ import annotations
 
@@ -117,7 +117,7 @@ def _write_shard(path: Path, rows: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def build_processed_v2(
+def build_friday_v1_scaffold(
     *,
     output_dir: Path,
     count_per_bucket: int = 32,
@@ -125,7 +125,7 @@ def build_processed_v2(
     seed: int = 42,
     model_dir: Path = ROOT / "models" / "LFM3-Omni-2B",
 ) -> dict[str, Any]:
-    """Build grouped, deduplicated, token-audited `processed_v2` Parquet shards with zero group leakage."""
+    """Build grouped, deduplicated, token-audited `Friday v1` Parquet shards with zero group leakage."""
     contract_info = verify_v5_contract_alignment()
     tokenizer = AutoTokenizer.from_pretrained(str(model_dir), trust_remote_code=True)
     raw_records = generate_v5_skydive_records(count_per_bucket=count_per_bucket, seed=seed)
@@ -162,7 +162,8 @@ def build_processed_v2(
 
     num_images_total = sum(int(r["num_images"]) for r in train_rows + val_rows)
     report = {
-        "dataset_version": "processed_v2",
+        "dataset_version": "processed_v1",
+        "model_target": "Friday v1",
         "contract_version": CONTRACT_VERSION,
         "contract_fingerprint": contract_info["fingerprint"],
         "modality_summary": "text_only_scaffold" if num_images_total == 0 else "multimodal",
@@ -179,12 +180,12 @@ def build_processed_v2(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Build canonical data/processed_v2 Parquet shards on v5 contract.")
-    parser.add_argument("--output-dir", default="data/processed_v2")
+    parser = argparse.ArgumentParser(description="Build canonical Friday v1 `data/processed_v1/` Parquet scaffold.")
+    parser.add_argument("--output-dir", default="data/processed_v1")
     parser.add_argument("--count-per-bucket", type=int, default=32)
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
-    report = build_processed_v2(
+    report = build_friday_v1_scaffold(
         output_dir=ROOT / args.output_dir,
         count_per_bucket=args.count_per_bucket,
         seed=args.seed,

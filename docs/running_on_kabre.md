@@ -27,25 +27,28 @@ bash scripts/kabre/sync.sh push-all                 # pushes code, processed_v1,
 cd /work/$USER/friday-loop-train && bash scripts/kabre/setup.sh
 ```
 
-## Quick Launch Sequence (From Clean State)
+## Quick Launch Sequence (`Friday v1` Critical Path: `T=1` SFT First)
 If you already synced earlier (before the `2026-12-31` cleanup), run `bash scripts/kabre/setup.sh` once on the Kabré login node so `soundfile>=0.12.0` is installed (fixes `librispeech_clean` without `ffmpeg`).
 
 ```bash
-# 1. Local (from friday-loop-train/): push updated code/configs/scripts + clean processed_v1 & images.tar
+# 1. Local (from friday-loop-train/): push updated code/configs/scripts + canonical data/processed_v1/
 bash scripts/kabre/sync.sh push-code
 bash scripts/kabre/sync.sh push-data
 
-# 2. (Once on Kabré login node) Ensure dependencies (including soundfile>=0.12.0 for librispeech_clean)
-#    and verify.py pass before submitting jobs:
+# 2. (Once on Kabré login node) Ensure dependencies and verify.py + dataset-audit pass:
 cd /work/$USER/friday-loop-train && bash scripts/kabre/setup.sh && .venv/bin/python scripts/verify.py all
+.venv/bin/python scripts/verify.py dataset-audit --dataset-dir data/processed_v1
 
 # 3. Smoke test (50 steps on nukwa-l40s, fast check before committing 48h nodes)
 sbatch scripts/kabre/slurm/smoke.slurm
+```
 
-# 4. Recommended first Phase 1 pair: T=1 LoRA control (0) + Per-Loop LoRA main (3)
+> **Primary execution order (`Friday v1`):** Full-LM `T=1` SFT ("Spectrum", `configs/stage2_full_sft_v5.yaml`) → MGPO ("Signal", `configs/stage3_rlvr_skydive.yaml`, trainer pending) → offline self-distillation → `Q4_K_M` eval gate (`evals/check_skydive_gate.py`).
+
+## Optional Post-`v1` R&D — Looped Depth (`T=2`, `[8, 16)`) — Parked
+Legacy pre-Skydive baseline shards are archived at `data/archive_pre_v1/`. Only run the commands below **after** `Friday v1` clears grounding gates (`screenspot_pro >= 0.45`, `osworld_g >= 0.60`) and hits a genuine reasoning ceiling:
+```bash
 sbatch --array=0,3 scripts/kabre/slurm/phase1_array.slurm
-
-# 5. Remaining Phase 1 ablations: 0-LoRA gated (1), 0-LoRA LoopRes (2), Shared-Loop LoRA (4)
 sbatch --array=1,2,4 scripts/kabre/slurm/phase1_array.slurm
 ```
 

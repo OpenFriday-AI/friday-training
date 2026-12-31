@@ -15,18 +15,18 @@ LoopCDMode = Literal["none", "hidden", "logits"]
 class LoopConfig:
     """Configuration controlling recurrent-depth looping over an LFM3 24L backbone.
 
-    LFM3-Omni-2B's 24-layer tri-hybrid layout has repeating 4-layer cycles
-    `[conv, sliding_attention, conv, full_attention]` starting at L3:
-      - Prelude:     L0..L6  ([conv, conv, full_attn] + Cycle 1 L3..L6)
-      - Looped Core: L7..L14 (default, 8 layers = 2 complete tri-hybrid cycles)
-      - Coda:        L15..L23
+    LFM3-Omni-2B's 24-layer tri-hybrid layout (`config.json`):
+      - Stem / Prelude: L0..L3  ([conv, conv, full_attention, conv]) + L4..L7
+      - Looped Core:    L8..L15 (default, 8 layers = 2 complete [sliding_attention, conv, full_attention, conv] cycles)
+      - Coda:           L16..L23 (2 complete cycles)
+    NOTE: Recurrent-depth looping is PARKED as optional post-`Friday v1` R&D.
     `loop_start` is inclusive, `loop_end` is exclusive (Python slice semantics),
-    so default `(7, 15)` loops layers 7, 8, 9, 10, 11, 12, 13, 14.
+    so default `(8, 16)` loops layers 8..15 cleanly on cycle boundaries.
     """
 
     # Looped layer span [loop_start, loop_end)
-    loop_start: int = 7
-    loop_end: int = 15
+    loop_start: int = 8
+    loop_end: int = 16
 
     # Default and maximum recurrence depth T >= 1
     default_loops: int = 2
