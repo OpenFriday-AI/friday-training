@@ -1,13 +1,8 @@
-# Phase 2 — Delegation-First SFT Treatment (Kabre L40S)
-# Reference: RESEARCH_AND_EXPERIMENTS.md (Phase 2 — Knowledge Delegation & Full SFT)
-#
-# Treatment condition: reallocates 2B parameter capacity away from encyclopedic trivia
-# toward search-first factual delegation, honest offline abstention, Core-24 + MCP
-# computer use, and concise spoken Friday Mode + [INTERRUPTED] barge-in turns.
-# Paired against `phase2_knowledge_heavy.yaml` using the single `data/processed_v1/` dataset
-# (filtered/weighted by the `track` column).
+# Archived pre-Skydive ablation — Delegation-First SFT Treatment (Kabré L40S)
+# Superseded by Friday v1 (`configs/friday_v1_sft_t1.yaml` -> `configs/friday_v1_mgpo.yaml`).
+# Paired against `configs/archive/knowledge_heavy.yaml` using `data/archive_pre_v1/` (filtered by `track`).
 
-experiment_id: phase2_delegation_first
+experiment_id: archive_delegation_first
 role: treatment
 seed: 42
 model_id: LiquidAI/LFM3-Omni-2B
@@ -37,5 +32,5 @@ track_weights:
   knowledge_delegation: 0.20
 
 sources:
-  dataset_dir: data/processed_v1
-  output_dir: runs/phase2_delegation_first
+  dataset_dir: data/archive_pre_v1
+  output_dir: runs/archive/delegation_first

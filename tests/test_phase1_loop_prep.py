@@ -59,13 +59,13 @@ def test_per_pass_shared_loop_and_all_passes_lora_modes() -> None:
             assert not torch.equal(out_p1, mod(x))
 
 
-def test_phase1_configs_validate_and_point_to_processed_v1() -> None:
+def test_rd_loop_configs_validate_and_point_to_archive_pre_v1() -> None:
     expected = [
-        "phase1_control_t1_lora_r32.yaml",
-        "phase1_0lora_gated.yaml",
-        "phase1_0lora_loopres.yaml",
-        "phase1_loop_lora_gated.yaml",
-        "phase1_shared_loop_lora_gated.yaml",
+        "rd_loops/t1_lora_control.yaml",
+        "rd_loops/0lora_gated.yaml",
+        "rd_loops/0lora_loopres.yaml",
+        "rd_loops/per_loop_lora_gated.yaml",
+        "rd_loops/shared_loop_lora_gated.yaml",
     ]
     for fn in expected:
         cfg_path = _ROOT / "configs" / fn
@@ -78,9 +78,8 @@ def test_phase1_configs_validate_and_point_to_processed_v1() -> None:
             assert (_ROOT / shard).is_file(), f"Missing shard referenced by {fn}: {shard}"
         assert loop_cfg.loop_start == 8 and loop_cfg.loop_end == 16
 
-    # Verify parameter-matched T=1 LoRA control matches 2x rank-16 in phase1_loop_lora_gated
-    ctrl = yaml.safe_load((_ROOT / "configs/phase1_control_t1_lora_r32.yaml").read_text(encoding="utf-8"))
-    main = yaml.safe_load((_ROOT / "configs/phase1_loop_lora_gated.yaml").read_text(encoding="utf-8"))
+    ctrl = yaml.safe_load((_ROOT / "configs/rd_loops/t1_lora_control.yaml").read_text(encoding="utf-8"))
+    main = yaml.safe_load((_ROOT / "configs/rd_loops/per_loop_lora_gated.yaml").read_text(encoding="utf-8"))
     assert ctrl["loop"]["lora_mode"] == "all_passes"
     assert ctrl["loop"]["lora_rank"] == main["loop"]["lora_rank"] * (main["loop"]["max_loops"] - 1)
 

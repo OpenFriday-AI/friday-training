@@ -288,7 +288,10 @@ def _check_markdown_links(root: Path) -> List[Violation]:
     return violations
 
 
-STALE_NAMING_RE = re.compile(r"\b(?:processed_v2|build_processed_v2|Friday\s+v2|friday_v2)\b", re.IGNORECASE)
+STALE_NAMING_RE = re.compile(
+    r"\b(?:processed_v2|build_processed_v2|Friday\s+v2|friday_v2|RESEARCH_AND_EXPERIMENTS\.md|phase1_[a-z0-9_]+|phase2_[a-z0-9_]+)\b",
+    re.IGNORECASE,
+)
 
 
 def _check_version_naming_drift(root: Path) -> List[Violation]:

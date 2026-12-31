@@ -24,12 +24,12 @@ Every model promotion is mechanically gated by `evals/check_skydive_gate.py` aga
 ### `Friday v1` Execution Plan (`T=1` First, Loops Parked)
 1. **Stage 1 — `Friday v1` Dataset (`data/processed_v1/`, frozen `v5` contract):**
    - Built into `data/processed_v1/` via `scripts/data/build_v5_skydive_scaffold.py` (currently a 96-row token-audited `text_only_scaffold`; legacy pre-Skydive `v4` shards are archived read-only at `data/archive_pre_v1/`). Target mix covers 6 Skydive buckets: dense UI + `inspect_region` foveation, full motor (`drag`/`move_mouse`/`modifier`/`scroll`/`key_hold`) + recovery, multi-frame `(frame_t-1, frame_t, dt_ms)` ultrafast timing, paired TTS audio steering & `[INTERRUPTED]` barge-in, `draw_overlay` vector sketches, and `delegate_docked` / specialist MCP orchestration.
-2. **Stage 2 — Full-LM `T=1` SFT ("Spectrum", `configs/stage2_full_sft_v5.yaml`):**
+2. **Stage 2 — Full-LM `T=1` SFT ("Spectrum", `configs/friday_v1_sft_t1.yaml`):**
    - Unfrozen 24L text backbone + SHA-256-frozen vision/audio encoders (`librispeech_clean >= 0.955`), optimizing for output diversity / `Pass@K` to prime RL. Compatible natively with stock `llama-server` (including `/v1/realtime` streaming audio) and `lfm3-rs`.
-3. **Stage 3 — MGPO ("Signal") + Offline Self-Distillation (`configs/stage3_rlvr_skydive.yaml`, trainer pending):**
+3. **Stage 3 — MGPO ("Signal") + Offline Self-Distillation (`configs/friday_v1_mgpo.yaml`, trainer pending):**
    - MaxEnt-Guided Policy Optimization (`p ≈ 0.5` empirical Bernoulli-entropy prompt weighting) with deterministic CPU verifiers first (point-in-bbox/IoU, `inspect_region`, `v5` XML/`draw_overlay`, `[INTERRUPTED]` pivot), then resettable Docker sandbox rollouts (`OpenFriday/docker/`) + *Long-to-Short* shaping (`<= 400 ms/tick`), followed by offline self-distillation and `Q4_K_M` quantization.
 4. **Optional Post-`v1` R&D — Looped Depth (`T=2`):**
-   - `src/lfm3_loop/modeling_loop.py` and `phase1_*.yaml` (cycle-aligned `L8..L15`, `loop_start: 8, loop_end: 16`) are parked off the critical path. Revisit for **Docked Mode only** after `Friday v1` clears `screenspot_pro >= 0.45` and `osworld_g >= 0.60`.
+   - `src/lfm3_loop/modeling_loop.py` and `configs/rd_loops/` (cycle-aligned `L8..L15`, `loop_start: 8, loop_end: 16`) are parked off the critical path. Revisit for **Docked Mode only** after `Friday v1` clears `screenspot_pro >= 0.45` and `osworld_g >= 0.60`.
 
 ---
 
@@ -44,7 +44,7 @@ friday-loop-train/
 │   ├── FEATURE_MAP.md          # Enforced module -> contract -> verify index
 │   ├── lfm3_schema.md          # Locked LFM3-Omni-2B ChatML + multimodal token schema
 │   └── running_on_kabre.md     # Primary Kabré L40S HPC runbook + Modal backup
-├── configs/                    # Phase 1 matrix, stage2_full_sft_v5.yaml, stage3_rlvr_skydive.yaml
+├── configs/                    # friday_v1_sft_t1.yaml, friday_v1_mgpo.yaml, rd_loops/, archive/
 ├── rust_dataprep/              # PyO3 + Rayon SHA-256 dedup, MinHash LSH, 12-gram decontam
 ├── src/lfm3_loop/              # LFM3 loop wrapper, bridges, adapters, optimizers, train.py
 ├── scripts/

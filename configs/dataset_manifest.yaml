@@ -1,7 +1,7 @@
 # Friday v1 Dataset Manifest — Raw Open Sources for LFM3-Omni-2B (`data/processed_v1/`)
 # Verified against Hugging Face Hub (exact configs/splits/archives)
-# Built cleanly into ONE canonical dataset: `data/processed_v1/` via `scripts/data/build_processed_v1.py`
-# (combines `general` open sources below + `openfriday_procedural.jsonl`, tagged with `track` & `group_id`).
+# Legacy general-source ETL lives in `scripts/data/build_processed_v1.py` (archived shards in `data/archive_pre_v1/`);
+# current `Friday v1` (`v5` contract) scaffold builder is `scripts/data/build_v5_skydive_scaffold.py`.
 #
 # General mix target (~37K clean after TIR quarantine, dedup & 12-gram/10-gram decontamination):
 #   ~38% Multi-Turn Tool Calling & Error Recovery

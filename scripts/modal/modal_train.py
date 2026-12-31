@@ -13,14 +13,14 @@ One-time setup (from `friday-loop-train/`):
     4. `.venv/bin/modal run scripts/modal/modal_train.py::prepare_volume`
 
 Launch training (`--detach` so closing your laptop won't stop training):
-    .venv/bin/modal run --detach scripts/modal/modal_train.py --config configs/phase1_loop_lora_gated.yaml --gpu l40s
+    .venv/bin/modal run --detach scripts/modal/modal_train.py --config configs/friday_v1_sft_t1.yaml --gpu l40s
 
 Resume if interrupted:
-    .venv/bin/modal run --detach scripts/modal/modal_train.py --config configs/phase1_loop_lora_gated.yaml --gpu l40s --resume
+    .venv/bin/modal run --detach scripts/modal/modal_train.py --config configs/friday_v1_sft_t1.yaml --gpu l40s --resume
 
 Download trained adapter + metrics:
-    .venv/bin/modal volume get friday-v1-runs phase1_loop_lora_gated/best_adapter ./runs/phase1_loop_lora_gated/best_adapter
-    .venv/bin/modal volume get friday-v1-runs phase1_loop_lora_gated/metrics.jsonl ./runs/phase1_loop_lora_gated/metrics.jsonl
+    .venv/bin/modal volume get friday-v1-runs friday_v1_sft_t1/best_checkpoint ./runs/friday_v1_sft_t1/best_checkpoint
+    .venv/bin/modal volume get friday-v1-runs friday_v1_sft_t1/metrics.jsonl ./runs/friday_v1_sft_t1/metrics.jsonl
 """
 
 from __future__ import annotations
@@ -174,7 +174,7 @@ def _run_modal_train(config_rel: str, resume: bool = False, max_steps: int = 0) 
 
 @app.local_entrypoint()
 def main(
-    config: str = "configs/phase1_loop_lora_gated.yaml",
+    config: str = "configs/friday_v1_sft_t1.yaml",
     gpu: str = "l40s",
     resume: bool = False,
     max_steps: int = 0,

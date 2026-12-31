@@ -6,7 +6,7 @@ Evaluates a model (or deterministic dry-run policy) across paired:
   - Open-Book condition (search/fetch/memory/local_doc tools enabled)
   - Closed-Book / Offline condition (tools return offline=True, citations=[])
 
-Computes all primary Knowledge Delegation metrics from `RESEARCH_AND_EXPERIMENTS.md` §2:
+Computes all primary Knowledge Delegation metrics:
   - open_book_accuracy
   - closed_book_hallucination_rate
   - tool_delegation_precision

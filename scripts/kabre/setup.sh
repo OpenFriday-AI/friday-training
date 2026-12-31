@@ -84,4 +84,4 @@ echo "  1. Ensure data & model are in ${DATA_DIR}/ (via scripts/kabre/sync.sh pu
 echo "  2. Run a 50-step L40S smoke test:"
 echo "       sbatch ${PROJECT_DIR}/scripts/kabre/slurm/smoke.slurm"
 echo "  3. Launch a full training run on L40S (48h nukwa-long):"
-echo "       sbatch --export=ALL,CONFIG=configs/phase1_loop_lora_gated.yaml ${PROJECT_DIR}/scripts/kabre/slurm/train.slurm"
+echo "       sbatch --export=ALL,CONFIG=configs/friday_v1_sft_t1.yaml ${PROJECT_DIR}/scripts/kabre/slurm/train.slurm"

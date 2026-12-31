@@ -1,0 +1,32 @@
+# Archived pre-Skydive ablation — Knowledge-Heavy SFT Control (Kabré L40S)
+# Superseded by Friday v1 (`configs/friday_v1_sft_t1.yaml` -> `configs/friday_v1_mgpo.yaml`).
+# Paired against `configs/archive/delegation_first.yaml` using `data/archive_pre_v1/` (filtered by `track`).
+
+experiment_id: archive_knowledge_heavy
+role: control
+seed: 42
+model_id: LiquidAI/LFM3-Omni-2B
+max_context_tokens: 32768
+effective_train_max_tokens: 8192
+tool_profile: core
+decontamination:
+  exact_sha256: true
+  minhash_ngram: 5
+  minhash_threshold: 0.85
+  eval_ngram: 12
+  manual_10gram_audit: true
+  eval_suites:
+    - data/benchmarks/tier1
+    - data/benchmarks/tier2
+    - data/benchmarks/openfriday
+    - data/benchmarks/sealed
+
+track_weights:
+  general: 0.96
+  openfriday_docked: 0.02
+  openfriday_friday_mode: 0.01
+  knowledge_delegation: 0.01
+
+sources:
+  dataset_dir: data/archive_pre_v1
+  output_dir: runs/archive/knowledge_heavy

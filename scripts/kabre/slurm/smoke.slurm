@@ -21,7 +21,7 @@ set -euo pipefail
 PROJECT_DIR="${WORK_BASE:-/work/${USER}}/friday-loop-train"
 source "${PROJECT_DIR}/scripts/kabre/slurm/_common.sh"
 
-CONFIG_REL="${CONFIG:-configs/phase1_0lora_gated.yaml}"
+CONFIG_REL="${CONFIG:-configs/friday_v1_sft_t1.yaml}"
 MAX_STEPS="${MAX_STEPS:-50}"
 OUT_DIR="${PROJECT_DIR}/runs/smoke_l40s"
 

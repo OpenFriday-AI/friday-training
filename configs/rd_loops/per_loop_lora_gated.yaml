@@ -1,9 +1,9 @@
-# [PARKED POST-v1 R&D] Pure Recurrence: 0-LoRA + LoopRes Bridge (W=2, L8-L15) + AdamW
+# [PARKED POST-v1 R&D] Per-Loop LoRA: r=16 (loop_step >= 1, L8-L15) + Gated Bridge
 # Not on the Friday v1 critical path; targets archived pre-v1 baseline shards.
-# Depth-attention residual bridge avoids scalar sigmoid gate collapse; T=1 bit-exact.
+# Separate (A_t, B_t) per refinement pass; T=1 remains bit-for-bit identical to stock LFM3-Omni-2B.
 seed: 42
 model_path: models/LFM3-Omni-2B
-output_dir: runs/phase1_0lora_loopres
+output_dir: runs/rd_loops/per_loop_lora_gated
 dtype: bfloat16
 gradient_checkpointing: true
 text_only: false
@@ -13,10 +13,14 @@ loop:
   loop_end: 16
   default_loops: 2
   max_loops: 3
-  bridge_type: loop_res
+  bridge_type: gated
   bridge_bottleneck: 512
-  loop_res_window: 2
-  use_lora: false
+  gate_init_bias: 0.0
+  use_lora: true
+  lora_mode: per_pass
+  lora_rank: 16
+  lora_alpha: 32.0
+  lora_dropout: 0.05
   freeze_base: true
 
 data:
@@ -38,7 +42,7 @@ data:
 
 optimizer:
   name: adamw
-  lr: 3.0e-4
+  lr: 2.0e-4
   weight_decay: 0.01
 
 training:
@@ -52,3 +56,7 @@ training:
   log_every: 10
   eval_every: 250
   save_every: 250
+  abort_on_gate_collapse: true
+  gate_collapse_threshold: 0.05
+  gate_collapse_patience: 5
+  gate_collapse_min_step: 250

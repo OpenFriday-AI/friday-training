@@ -85,13 +85,13 @@ def test_stage3_generation_decontamination_and_token_audit(tmp_path: Path) -> No
     audit(out_dir)
 
 
-def test_phase2_control_and_treatment_configs() -> None:
-    b1 = yaml.safe_load((ROOT / "configs" / "phase2_knowledge_heavy.yaml").read_text(encoding="utf-8"))
-    b2 = yaml.safe_load((ROOT / "configs" / "phase2_delegation_first.yaml").read_text(encoding="utf-8"))
+def test_archived_ablation_configs_point_to_archive_pre_v1() -> None:
+    b1 = yaml.safe_load((ROOT / "configs" / "archive" / "knowledge_heavy.yaml").read_text(encoding="utf-8"))
+    b2 = yaml.safe_load((ROOT / "configs" / "archive" / "delegation_first.yaml").read_text(encoding="utf-8"))
 
     assert b1["seed"] == b2["seed"] == 42
     assert b1["max_context_tokens"] == b2["max_context_tokens"] == 32_768
-    assert b1["sources"]["dataset_dir"] == b2["sources"]["dataset_dir"] == "data/processed_v1"
+    assert b1["sources"]["dataset_dir"] == b2["sources"]["dataset_dir"] == "data/archive_pre_v1"
     assert abs(sum(b1["track_weights"].values()) - 1.0) < 1e-6
     assert abs(sum(b2["track_weights"].values()) - 1.0) < 1e-6
     assert b2["track_weights"]["knowledge_delegation"] > b1["track_weights"]["knowledge_delegation"]

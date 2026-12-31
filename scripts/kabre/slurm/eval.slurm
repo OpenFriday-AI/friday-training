@@ -17,20 +17,20 @@
 #
 # Usage (pass env vars BEFORE sbatch so Slurm --export doesn't split on commas):
 #   # 1. Single-node full T=1,2,3 sweep (~1h46m on 1 L40S, fits nukwa-l40s 4h or nukwa 24h):
-#   ADAPTER=runs/phase1_loop_lora_gated/best_adapter LOOP_STEPS_LIST="1,2,3" RUN_NAME=phase1_loop_lora_gated \
+#   ADAPTER=runs/rd_loops/per_loop_lora_gated/best_adapter LOOP_STEPS_LIST="1,2,3" RUN_NAME=per_loop_lora_gated \
 #     sbatch scripts/kabre/slurm/eval.slurm
 #
-#   # 2. Single depth (T=2) full 15 benchmarks:
-#   ADAPTER=runs/phase1_loop_lora_gated/best_adapter LOOP_STEPS=2 RUN_NAME=phase1_loop_lora_gated_t2 \
+#   # 2. Single depth (T=1) Friday v1 full 15 benchmarks:
+#   ADAPTER=runs/friday_v1_sft_t1/best_checkpoint LOOP_STEPS=1 RUN_NAME=friday_v1_sft_t1 \
 #     sbatch scripts/kabre/slurm/eval.slurm
 #
-#   # 3. Fast Tier-1 only (7 benchmarks) on nukwa-l40s (4h) across T=1,2,3:
-#   ADAPTER=runs/phase1_loop_lora_gated/best_adapter LOOP_STEPS_LIST="1,2,3" RUN_NAME=phase1_tier1 \
+#   # 3. Fast Tier-1 only (7 benchmarks) on nukwa-l40s (4h):
+#   ADAPTER=runs/friday_v1_sft_t1/best_checkpoint LOOP_STEPS=1 RUN_NAME=friday_v1_tier1 \
 #     ONLY=gsm8k,humaneval_plus,ifeval,ocrbench,screenspot_v2,screenspot_pro,bfcl_v3 \
 #     sbatch -p nukwa-l40s --time=04:00:00 scripts/kabre/slurm/eval.slurm
 #
 #   # 4. Quick smoke check (LIMIT=20 per benchmark on nukwa-l40s):
-#   ADAPTER=runs/phase1_loop_lora_gated/best_adapter LOOP_STEPS_LIST="1,2,3" RUN_NAME=smoke_eval LIMIT=20 \
+#   ADAPTER=runs/friday_v1_sft_t1/best_checkpoint LOOP_STEPS=1 RUN_NAME=smoke_eval LIMIT=20 \
 #     sbatch -p nukwa-l40s --time=00:30:00 scripts/kabre/slurm/eval.slurm
 set -euo pipefail
 

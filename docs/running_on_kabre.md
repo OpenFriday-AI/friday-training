@@ -15,7 +15,7 @@
 |---|---|---|
 | `nukwa-l40s` | 4h | Smoke tests, fast Tier-1 eval gates |
 | `nukwa` | 24h | Single medium jobs |
-| `nukwa-long` | 48h | Phase 1 array, full runs, 15-benchmark audits |
+| `nukwa-long` | 48h | Full-LM `T=1` SFT (`friday_v1_sft_t1.yaml`), MGPO, 15-benchmark audits |
 
 ## One-Time Setup
 ```bash
@@ -43,48 +43,32 @@ cd /work/$USER/friday-loop-train && bash scripts/kabre/setup.sh && .venv/bin/pyt
 sbatch scripts/kabre/slurm/smoke.slurm
 ```
 
-> **Primary execution order (`Friday v1`):** Full-LM `T=1` SFT ("Spectrum", `configs/stage2_full_sft_v5.yaml`) → MGPO ("Signal", `configs/stage3_rlvr_skydive.yaml`, trainer pending) → offline self-distillation → `Q4_K_M` eval gate (`evals/check_skydive_gate.py`).
+> **Primary execution order (`Friday v1`):** Full-LM `T=1` SFT ("Spectrum", `configs/friday_v1_sft_t1.yaml`) → MGPO ("Signal", `configs/friday_v1_mgpo.yaml`, trainer pending) → offline self-distillation → `Q4_K_M` eval gate (`evals/check_skydive_gate.py`).
+
+## `Friday v1` Training & Eval Commands
+```bash
+# Launch Full-LM T=1 SFT ("Spectrum") on nukwa-long (or resume):
+sbatch --export=ALL,CONFIG=configs/friday_v1_sft_t1.yaml scripts/kabre/slurm/train.slurm
+sbatch --export=ALL,CONFIG=configs/friday_v1_sft_t1.yaml,RESUME=1 scripts/kabre/slurm/train.slurm
+
+# Full 15-benchmark T=1 audit:
+ADAPTER=runs/friday_v1_sft_t1/best_checkpoint \
+LOOP_STEPS_LIST="1" \
+RUN_NAME=friday_v1_sft_t1 \
+  sbatch scripts/kabre/slurm/eval.slurm
+```
 
 ## Optional Post-`v1` R&D — Looped Depth (`T=2`, `[8, 16)`) — Parked
 Legacy pre-Skydive baseline shards are archived at `data/archive_pre_v1/`. Only run the commands below **after** `Friday v1` clears grounding gates (`screenspot_pro >= 0.45`, `osworld_g >= 0.60`) and hits a genuine reasoning ceiling:
 ```bash
-sbatch --array=0,3 scripts/kabre/slurm/phase1_array.slurm
-sbatch --array=1,2,4 scripts/kabre/slurm/phase1_array.slurm
-```
+sbatch --array=0,3 scripts/kabre/slurm/rd_loops_array.slurm
+sbatch --array=1,2,4 scripts/kabre/slurm/rd_loops_array.slurm
 
-## Phase 1 Training (`data/processed_v1/`) — Individual Commands
-```bash
-# Single run (or resume)
-sbatch --export=ALL,CONFIG=configs/phase1_loop_lora_gated.yaml scripts/kabre/slurm/train.slurm
-sbatch --export=ALL,CONFIG=configs/phase1_loop_lora_gated.yaml,RESUME=1 scripts/kabre/slurm/train.slurm
-```
-
-## Fast Eval Gate & Full 15-Benchmark Audit
-> Pass env vars **before** `sbatch` (not inside `--export=...`), because Slurm splits `--export=` values on commas (which breaks `LOOP_STEPS_LIST="1,2,3"` and `ONLY=...`).
-
-```bash
-# Fast 6-benchmark Tier-1 gate + automated diagnostic report (~25-45 min on nukwa-l40s)
-ADAPTER=runs/phase1_loop_lora_gated/best_adapter \
-RUN_NAME=phase1_loop_lora_gated \
+# Optional Tier-1 loop comparison gate (pass env vars before sbatch):
+ADAPTER=runs/rd_loops/per_loop_lora_gated/best_adapter \
+RUN_NAME=per_loop_lora_gated \
 LOOP_STEPS_LIST="1,2,3" \
-  sbatch scripts/kabre/slurm/phase1_eval_gate.slurm
-
-# Control gate (T=1 only)
-ADAPTER=runs/phase1_control_t1_lora_r32/best_adapter \
-RUN_NAME=phase1_control_t1_lora_r32 \
-LOOP_STEPS_LIST="1" \
-  sbatch scripts/kabre/slurm/phase1_eval_gate.slurm
-
-# Full 15-benchmark same-weights audit (T=1,2,3 sequentially on 1 L40S)
-ADAPTER=runs/phase1_loop_lora_gated/best_adapter \
-LOOP_STEPS_LIST="1,2,3" \
-RUN_NAME=phase1_loop_lora_gated_full \
-  sbatch scripts/kabre/slurm/eval.slurm
-
-# Parallel 3-depth array (capped at 2 concurrent L40S nodes)
-ADAPTER=runs/phase1_loop_lora_gated/best_adapter \
-TAG=phase1_loop_lora_gated \
-  sbatch scripts/kabre/slurm/eval_depths_array.slurm
+  sbatch scripts/kabre/slurm/rd_loops_eval_gate.slurm
 ```
 
 ## Monitor & Pull Results

@@ -1,10 +1,10 @@
 # [PARKED POST-v1 R&D] Non-Recurrent Control: Parameter-matched T=1 Standard LoRA (r=32)
 # Not on the Friday v1 critical path; targets archived pre-v1 baseline shards.
 # 1x rank=32 active on pass 0 matches the trainable LoRA parameter count of 2x rank=16
-# in phase1_loop_lora_gated.yaml (max_loops=3, 2 refinement passes).
+# in configs/rd_loops/per_loop_lora_gated.yaml (max_loops=3, 2 refinement passes).
 seed: 42
 model_path: models/LFM3-Omni-2B
-output_dir: runs/phase1_control_t1_lora_r32
+output_dir: runs/rd_loops/t1_lora_control
 dtype: bfloat16
 gradient_checkpointing: true
 text_only: false
