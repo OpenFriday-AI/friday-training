@@ -20,10 +20,10 @@ training:
 data:
   train_shards:
     - data/processed_v1/train/*.parquet
-    - data/processed_v2/train/*.jsonl
+    - data/processed_v2/train/*.parquet
   val_shards:
     - data/processed_v1/val/val.parquet
-    - data/processed_v2/val/val.jsonl
+    - data/processed_v2/val/val.parquet
   track_weights:
     openfriday_friday_mode: 2.5
     openfriday_docked: 2.0

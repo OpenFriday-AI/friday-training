@@ -34,6 +34,8 @@ def test_generate_v5_skydive_covers_all_six_buckets() -> None:
 
 
 def test_build_processed_v2_grouped_split_and_report(tmp_path: Path) -> None:
+    from scripts.data.audit_friday_tokens import audit
+
     out_dir = tmp_path / "processed_v2"
     report = build_processed_v2(output_dir=out_dir, count_per_bucket=6, val_ratio=0.2, seed=42)
     assert report["dataset_version"] == "processed_v2"
@@ -41,8 +43,11 @@ def test_build_processed_v2_grouped_split_and_report(tmp_path: Path) -> None:
     assert report["train_val_group_overlap"] == 0
     assert report["train_count"] > 0 and report["val_count"] > 0
     assert (out_dir / "dataset_report.json").exists()
-    assert (out_dir / "train" / "v5_skydive.jsonl").exists()
-    assert (out_dir / "val" / "val.jsonl").exists()
+    assert (out_dir / "train" / "v5_skydive.parquet").exists()
+    assert (out_dir / "val" / "val.parquet").exists()
+    assert "train/v5_skydive.parquet" in report["shards"]
+    assert "val/val.parquet" in report["shards"]
+    audit(out_dir)
 
 
 def test_skydive_promotion_gate_and_loop_kill_gate() -> None:

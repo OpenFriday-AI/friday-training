@@ -26,7 +26,7 @@ Every model promotion is mechanically gated by `evals/check_skydive_gate.py` aga
    - Compare `phase1_control_t1_lora_r32` against recurrent-depth (`T=2/3`) bridges on Kabré L40S (`scripts/kabre/slurm/phase1_array.slurm` + `phase1_eval_gate.slurm`).
    - **Strict kill rule:** Retain recurrent loops *only* if `T=2/3` beats parameter-matched `T=1` LoRA on real downstream accuracy. Never ship loops on NLL alone.
 2. **Stage 2 — Full-LM Skydive SFT (`data/processed_v2/`, `configs/stage2_full_sft_v5.yaml`):**
-   - Unfrozen 24L text backbone + SHA-256-frozen vision/audio encoders trained on the frozen `v5` 11-tool contract across 6 Skydive buckets: dense UI + `inspect_region` foveation, full motor (`drag`/`move_mouse`/`modifier`/`scroll`/`key_hold`) + recovery, multi-frame `(frame_t-1, frame_t, dt_ms)` ultrafast timing, paired TTS audio steering & `[INTERRUPTED]` barge-in, `draw_overlay` vector sketches, and `delegate_docked` / specialist MCP orchestration.
+   - Unfrozen 24L text backbone + SHA-256-frozen vision/audio encoders trained on the frozen `v5` 11-tool contract across 6 Skydive buckets (currently a token-audited text-only synthetic scaffold pending full multimodal screenshots/audio): dense UI + `inspect_region` foveation, full motor (`drag`/`move_mouse`/`modifier`/`scroll`/`key_hold`) + recovery, multi-frame `(frame_t-1, frame_t, dt_ms)` ultrafast timing, paired TTS audio steering & `[INTERRUPTED]` barge-in, `draw_overlay` vector sketches, and `delegate_docked` / specialist MCP orchestration.
 3. **Stage 3 — Verifiable RLVR (`configs/stage3_rlvr_skydive.yaml`):**
    - Point-in-bbox / IoU dense UI grounding RLVR + resettable Docker sandbox rollouts (`OpenFriday/docker/`) for reactive timing, recovery, and cross-app outcomes.
 
