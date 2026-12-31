@@ -23,6 +23,21 @@ TOKEN_IDS.update({tag:125017+i for i,tag in enumerate(t for pair in PAIRS[1:] fo
 SPECIAL = frozenset(TOKEN_IDS.values())
 MARKERS = re.compile("|".join(map(re.escape,TOKEN_IDS)))
 LEGACY_THOUGHT = re.compile(r"</?thought>", re.IGNORECASE)
+VARIANT_TOOL_TAG_RE = re.compile(
+    r"</?(?:function[-_]call|tool[-_]calls?|invoke|tool[-_]use|tool[-_]result|function_calls|function_response|tool_code|arg_key|arg_value|tool_declaration)(?:[\s>])|<\|python_tag\|>|<antml:",
+    re.IGNORECASE,
+)
+HERMES_JSON_CALL_RE = re.compile(r'\{\s*"name"\s*:\s*"([^"]+)"\s*,\s*"arguments"\s*:\s*\{')
+HERMES_SYS_CONTRADICTION_RE = re.compile(
+    r'return a json object with function name and arguments|"name"\s*:\s*<function-name>',
+    re.IGNORECASE,
+)
+FOREIGN_SPECIAL_TOKEN_RE = re.compile(r"<｜[^｜]+｜>|<\|end_of_sentence\|>|<\|begin_of_sentence\|>")
+DEGENERATE_CHAR_RUN_RE = re.compile(r"([^-\s=*_#~`|+.])\1{199,}")
+DEVELOPER_IDENTITY_LEAK_RE = re.compile(
+    r"\b(?:As an AI|I am|I'm)\s+(?:developed|created|trained|built|made)\s+by\s+(?:OpenAI|Anthropic|Google|Meta|DeepSeek|Alibaba|Mistral|xAI)\b",
+    re.IGNORECASE,
+)
 ASSISTANT = "<|im_start|>assistant\n"
 VALID_JSON_SCHEMA_TYPES = frozenset({"string", "integer", "number", "boolean", "array", "object", "null"})
 LEGACY_RETIRED_TOOLS = frozenset({
@@ -57,6 +72,27 @@ def _js_type_ok(val, expected):
     if t == "object":
         return isinstance(val, dict)
     return True
+
+
+def _validate_arg_schema(val, schema):
+    if not isinstance(schema, dict):
+        return
+    if "type" in schema and not _js_type_ok(val, schema["type"]):
+        raise ValueError("argument type mismatch")
+    if isinstance(schema.get("enum"), list) and val not in schema["enum"]:
+        raise ValueError("argument enum mismatch")
+    if isinstance(val, dict):
+        props = schema.get("properties")
+        if isinstance(props, dict):
+            req = schema.get("required") or []
+            if set(req) - val.keys():
+                raise ValueError("nested missing required argument")
+            for k, v in val.items():
+                if k in props:
+                    _validate_arg_schema(v, props[k])
+    elif isinstance(val, list) and isinstance(schema.get("items"), dict):
+        for elem in val:
+            _validate_arg_schema(elem, schema["items"])
 
 
 def _validate_json_schema(schema):
@@ -111,9 +147,14 @@ def check_row(row):
         raise ValueError("ChatML boundaries")
     if LEGACY_THOUGHT.search(text):
         raise ValueError("legacy tag")
+    if FOREIGN_SPECIAL_TOKEN_RE.search(text):
+        raise ValueError("foreign special token")
     if text.count("<|im_start|>") != text.count("<|im_end|>"):
         raise ValueError("ChatML turn count")
     has_system = text.startswith("<|startoftext|><|im_start|>system\n")
+    sys_text = text.partition("<|im_end|>")[0] if has_system else ""
+    if sys_text and HERMES_SYS_CONTRADICTION_RE.search(sys_text):
+        raise ValueError("contradictory Hermes JSON tool_call system prompt")
     non_system_text = text.partition("<|im_end|>")[2] if has_system else text
     for start, end in PAIRS:
         # System prompts (e.g. Friday Mode v4) may mention `<think>` or `<tool_call>`
@@ -133,7 +174,8 @@ def check_row(row):
     targets = [m for m in messages if m["role"] == "assistant"]
     if not turns or len(turns) != len(targets):
         raise ValueError("assistant count")
-    # Strict turn-order invariants for full message records
+    # Strict turn-order invariants for full message records (minimal synthetic
+    # unit-test fixtures omit "content"; `audit()` requires it on every shard row).
     if messages and all("content" in m for m in messages):
         roles = [m.get("role") for m in messages]
         for mi, role in enumerate(roles):
@@ -158,20 +200,78 @@ def check_row(row):
             raise ValueError("retired legacy tool definition")
         _validate_json_schema(s.get("parameters") or {})
     schemas = {s["name"]:s.get("parameters") or {} for s in tools}
-    if not tools and "<tool_call>" in text.partition(ASSISTANT)[0]:
+    if not tools and (
+        "<tool_call>" in text.partition(ASSISTANT)[0]
+        or "<function=" in text.partition(ASSISTANT)[0]
+        or "BEGIN FUNCTION #" in text.partition(ASSISTANT)[0]
+    ):
         raise ValueError("tool instructions without schemas")
     if tools:
         block = text.partition("<tools>\n")[2].partition("\n</tools>")[0]
         if not block or [json.loads(line) for line in block.splitlines()] != tools:
             raise ValueError("tool block mismatch")
+    forbidden_content_tags = (
+        "<tools>", "</tools>", "<tool_call>", "</tool_call>",
+        "<function=", "</function>", "<parameter=", "</parameter>",
+        "<tool_response>", "</tool_response>",
+    )
     n_calls = 0
     for turn, target in zip(turns, targets):
         body = turn.partition("<|im_end|>")[0]
         if not body.startswith("<think>") or body.count("<think>") != 1 or body.count("</think>") != 1:
             raise ValueError("assistant reasoning boundary")
+        t_content = target.get("content")
+        t_thinking = target.get("thinking")
+        if isinstance(t_content, str):
+            for tag in forbidden_content_tags:
+                if tag in t_content:
+                    raise ValueError(f"leaked structural tag in assistant content: {tag}")
+            if VARIANT_TOOL_TAG_RE.search(t_content):
+                raise ValueError("variant tool-call tag in assistant content")
+            if DEGENERATE_CHAR_RUN_RE.search(t_content):
+                raise ValueError("degenerate character repetition in assistant content")
+            if DEVELOPER_IDENTITY_LEAK_RE.search(t_content):
+                raise ValueError("developer identity leak in assistant content")
+            if schemas:
+                for hm in HERMES_JSON_CALL_RE.finditer(t_content):
+                    if hm.group(1) in schemas:
+                        raise ValueError("hermes JSON tool call leaked in assistant content")
+        u_empty_target = any(
+            m.get("role") == "user"
+            and (
+                (isinstance(m.get("content"), str) and "Show me where is without clicking it." in m["content"])
+                or (
+                    isinstance(m.get("content"), list)
+                    and any(
+                        isinstance(p, dict)
+                        and p.get("type") == "text"
+                        and ("Show me where is without clicking it." in (p.get("text") or "") or "where on:?" in (p.get("text") or "") or "está on:?" in (p.get("text") or ""))
+                        for p in m["content"]
+                    )
+                )
+            )
+            for m in messages
+        )
+        if u_empty_target:
+            raise ValueError("degenerate highlight user prompt")
+        if isinstance(t_thinking, str):
+            if VARIANT_TOOL_TAG_RE.search(t_thinking):
+                raise ValueError("variant tool-call tag in assistant thinking")
+            if DEGENERATE_CHAR_RUN_RE.search(t_thinking):
+                raise ValueError("degenerate character repetition in assistant thinking")
+            if DEVELOPER_IDENTITY_LEAK_RE.search(t_thinking):
+                raise ValueError("developer identity leak in assistant thinking")
+            if schemas:
+                for hm in HERMES_JSON_CALL_RE.finditer(t_thinking):
+                    if hm.group(1) in schemas:
+                        raise ValueError("hermes JSON tool call leaked in assistant thinking")
         calls = target.get("tool_calls") or []
         if body.count("<tool_call>") != len(calls) or body.count("</tool_call>") != len(calls):
             raise ValueError("unstructured action")
+        outside_calls = re.sub(r"<tool_call>[\s\S]*?</tool_call>", "", body)
+        for tag in ("<function=", "</function>", "<parameter=", "</parameter>", "<tools>", "</tools>", "<tool_response>", "</tool_response>"):
+            if tag in outside_calls:
+                raise ValueError(f"structural tag outside <tool_call>: {tag}")
         for chunk, call in zip(body.split("<tool_call>")[1:], calls):
             fn = call.get("function",call)
             name, args = fn["name"], fn["arguments"]
@@ -194,10 +294,10 @@ def check_row(row):
             for ak, av in args.items():
                 ps = props.get(ak)
                 if isinstance(ps, dict):
-                    if "type" in ps and not _js_type_ok(av, ps["type"]):
-                        raise ValueError("argument type mismatch")
-                    if isinstance(ps.get("enum"), list) and av not in ps["enum"]:
-                        raise ValueError("argument enum mismatch")
+                    _validate_arg_schema(av, ps)
+            if name == "highlight" and isinstance(args.get("label"), str):
+                if args["label"].strip().lower() in ("", "on", "on:"):
+                    raise ValueError("empty or degenerate highlight label")
             n_calls += 1
     return len(turns), n_calls
 
@@ -231,6 +331,9 @@ def audit(folder):
                     errors[row["source"], "duplicate id"] += 1
                 seen_ids.add(rid)
                 try:
+                    msgs_check = json.loads(row["messages_json"])
+                    if not msgs_check or not all(isinstance(m, dict) and "content" in m for m in msgs_check):
+                        raise ValueError("missing content key in message")
                     turns, calls = check_row(row)
                     ids = encoded.ids
                     if not row["num_images"] and len(ids) != row["token_count"]:

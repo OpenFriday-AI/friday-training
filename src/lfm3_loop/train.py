@@ -222,7 +222,15 @@ def run_training(cfg: Dict[str, Any], resume: bool = False) -> Path:
 
     # Record config + dataset provenance hashes
     prov: Dict[str, Any] = {"config": cfg}
-    rep_path = base_dir / "data/processed/dataset_report.json"
+    rep_path = base_dir / "data/processed_v1/dataset_report.json"
+    train_shards = (cfg.get("data") or {}).get("train_shards") or []
+    if train_shards:
+        first_shard = Path(train_shards[0])
+        if not first_shard.is_absolute():
+            first_shard = base_dir / first_shard
+        candidate = first_shard.parents[1] / "dataset_report.json"
+        if candidate.is_file():
+            rep_path = candidate
     if rep_path.is_file():
         prov["dataset_shards"] = json.loads(rep_path.read_text(encoding="utf-8")).get("shards", {})
     (out_dir / "run_provenance.json").write_text(json.dumps(prov, indent=2), encoding="utf-8")

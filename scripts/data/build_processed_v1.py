@@ -205,6 +205,106 @@ def _merge_aguvis_thought_action(msgs: list[dict[str, Any]]) -> tuple[list[dict[
     return msgs, False
 
 
+_LEGACY_SWESMITH_FN_RE = re.compile(r"<function=([^>\n]+)>\s*([\s\S]*?)\s*</function>")
+_LEGACY_SWESMITH_PARAM_RE = re.compile(r"<parameter=([^>\n]+)>\n?([\s\S]*?)\n?</parameter>")
+
+
+def _convert_legacy_swesmith_row(
+    msgs: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]] | None:
+    """Convert OpenHands legacy BEGIN FUNCTION / bare `<function=...>` SWE-smith rows
+    into canonical LFM3-Omni `<tools>` + `<tool_call>` + `role=tool` `<tool_response>`.
+    Returns `(new_messages, new_tools)` or `None` if the row doesn't match cleanly.
+    """
+    if not msgs or msgs[0].get("role") != "system":
+        return None
+    sys_raw = str(msgs[0].get("content") or "")
+    if "You have access to the following functions:" not in sys_raw:
+        return None
+    sys_clean = sys_raw.split("You have access to the following functions:", 1)[0].strip()
+    if not sys_clean:
+        sys_clean = "You are a helpful assistant that can interact with a computer to solve tasks."
+
+    new_msgs: list[dict[str, Any]] = [{"role": "system", "content": sys_clean}]
+    used_tools: set[str] = set()
+
+    for idx, m in enumerate(msgs[1:], start=1):
+        role = m.get("role")
+        content = m.get("content")
+        if not isinstance(content, str):
+            return None
+        if role == "user":
+            if idx == 1:
+                new_msgs.append(dict(m))
+            else:
+                if content.startswith("OBSERVATION:\n"):
+                    obs = content[len("OBSERVATION:\n"):]
+                elif content == "Your command ran successfully and did not produce any output.":
+                    obs = content
+                else:
+                    return None
+                new_msgs.append({"role": "tool", "content": obs})
+        elif role == "assistant":
+            if m.get("tool_calls"):
+                return None
+            matches = list(_LEGACY_SWESMITH_FN_RE.finditer(content))
+            if len(matches) != 1:
+                return None
+            mt = matches[0]
+            if content[mt.end():].strip():
+                return None
+            fname, fbody = mt.group(1), mt.group(2)
+            if fname not in SWE_SMITH_TOOL_SCHEMAS:
+                return None
+            schema = SWE_SMITH_TOOL_SCHEMAS[fname]
+            props = (schema.get("parameters") or {}).get("properties") or {}
+            req = set((schema.get("parameters") or {}).get("required") or [])
+            args: dict[str, Any] = {}
+            for pm in _LEGACY_SWESMITH_PARAM_RE.finditer(fbody):
+                pk, pv = pm.group(1), pm.group(2)
+                if pk in args or pk not in props:
+                    return None
+                ptype = (props.get(pk) or {}).get("type")
+                if ptype == "integer":
+                    parsed = json.loads(pv)
+                    if not (isinstance(parsed, int) and not isinstance(parsed, bool)):
+                        return None
+                    args[pk] = parsed
+                elif ptype == "array":
+                    parsed = json.loads(pv)
+                    if not isinstance(parsed, list):
+                        return None
+                    args[pk] = parsed
+                else:
+                    args[pk] = pv
+            if req - args.keys():
+                return None
+            # Reject any stray tags remaining in preamble prose
+            preamble = content[:mt.start()].strip()
+            for bad_tag in ("<function=", "</function>", "<parameter=", "</parameter>", "<tool_call>", "</tool_call>", "<tools>", "</tools>", "<tool_response>", "</tool_response>"):
+                if bad_tag in preamble:
+                    return None
+            used_tools.add(fname)
+            new_msgs.append({
+                "role": "assistant",
+                "thinking": str(m.get("thinking") or ""),
+                "content": preamble,
+                "tool_calls": [
+                    {
+                        "type": "function",
+                        "function": {"name": fname, "arguments": args},
+                    }
+                ],
+            })
+        else:
+            return None
+
+    if not used_tools:
+        return None
+    new_tools = [SWE_SMITH_TOOL_SCHEMAS[n] for n in sorted(used_tools)]
+    return new_msgs, new_tools
+
+
 def _repair_general_row(
     row: dict[str, Any],
     tokenizer: Any,
@@ -213,6 +313,7 @@ def _repair_general_row(
     """Repair known ETL schema defects and sync exact LFM3 vision token counts.
 
     Repairs:
+      - SWE-smith legacy OpenHands XML-in-prose -> canonical LFM3 `<tools>` + `<tool_call>` + `<tool_response>`
       - SWE-smith empty `tools` -> inject real `bash`, `str_replace_editor`, `submit` schemas
       - Recursive JSON Schema normalization (`int`/`float`/`dict`/`any`, bogus `enum: [None]`, dup tool names)
       - Aguvis consecutive `(assistant[thought], assistant[action])` -> 1 turn with `<think>`
@@ -227,16 +328,22 @@ def _repair_general_row(
     need_rerender = False
 
     if src == "SWE-bench/SWE-smith-trajectories" and not raw_tools:
-        used = {
-            str((tc.get("function") or tc).get("name") or "")
-            for m in msgs
-            for tc in (m.get("tool_calls") or [])
-        }
-        inferred = [SWE_SMITH_TOOL_SCHEMAS[n] for n in sorted(used) if n in SWE_SMITH_TOOL_SCHEMAS]
-        if inferred:
-            new_tools = inferred
-            tags.append("repaired_swesmith_tools")
+        converted = _convert_legacy_swesmith_row(msgs)
+        if converted is not None:
+            new_msgs, new_tools = converted
+            tags.append("converted_legacy_swesmith_xml")
             need_rerender = True
+        else:
+            used = {
+                str((tc.get("function") or tc).get("name") or "")
+                for m in msgs
+                for tc in (m.get("tool_calls") or [])
+            }
+            inferred = [SWE_SMITH_TOOL_SCHEMAS[n] for n in sorted(used) if n in SWE_SMITH_TOOL_SCHEMAS]
+            if inferred:
+                new_tools = inferred
+                tags.append("repaired_swesmith_tools")
+                need_rerender = True
     elif raw_tools:
         # Reject conflicting duplicate tool names (same name, different parameters schema)
         by_name: dict[str, str] = {}
@@ -253,11 +360,108 @@ def _repair_general_row(
             tags.append("repaired_tool_json_schema")
             need_rerender = True
 
+    if src == "NousResearch/hermes-function-calling-v1" and new_msgs and new_msgs[0].get("role") == "system":
+        sc = str(new_msgs[0].get("content") or "")
+        if "return a json object with function name and arguments" in sc.lower() or "<tool_call>" in sc:
+            clean_sys = (
+                "You are a function calling AI model. You may call one or more of the provided "
+                "functions to assist with the user query. Don't make assumptions about what values "
+                "to plug into functions."
+            )
+            new_msgs = [{**new_msgs[0], "content": clean_sys}] + new_msgs[1:]
+            tags.append("repaired_hermes_system_prompt")
+            need_rerender = True
+
+    if src.startswith("v4_rewrapped_highlight/"):
+        fixed_hl = False
+        fixed_msgs = list(new_msgs)
+        for mi, m in enumerate(fixed_msgs):
+            if m.get("role") == "user" and isinstance(m.get("content"), list):
+                new_parts = []
+                changed_u = False
+                for part in m["content"]:
+                    if isinstance(part, dict) and part.get("type") == "text" and isinstance(part.get("text"), str) and re.search(r"\bon:\s+", part["text"]):
+                        new_parts.append({**part, "text": re.sub(r"\bon:\s+", "", part["text"])})
+                        changed_u = True
+                    else:
+                        new_parts.append(part)
+                if changed_u:
+                    fixed_msgs[mi] = {**m, "content": new_parts}
+                    fixed_hl = True
+            elif m.get("role") == "assistant" and m.get("tool_calls"):
+                new_tcs = []
+                changed_tc = False
+                for tc in m["tool_calls"]:
+                    fn = tc.get("function", tc)
+                    args = fn.get("arguments") or {}
+                    if fn.get("name") == "highlight" and isinstance(args.get("label"), str) and args["label"].startswith("on: "):
+                        new_args = {**args, "label": args["label"][4:].strip()}
+                        new_tcs.append({**tc, "function": {**fn, "arguments": new_args}} if "function" in tc else {**fn, "arguments": new_args})
+                        changed_tc = True
+                    else:
+                        new_tcs.append(tc)
+                if changed_tc:
+                    fixed_msgs[mi] = {**m, "tool_calls": new_tcs}
+                    fixed_hl = True
+        if fixed_hl:
+            new_msgs = fixed_msgs
+            tags.append("repaired_highlight_on_colon")
+            need_rerender = True
+
+    if src.startswith("v4_rewrapped_microbatch/"):
+        fixed_mb = False
+        fixed_msgs = list(new_msgs)
+        for mi, m in enumerate(fixed_msgs):
+            if m.get("role") == "user" and isinstance(m.get("content"), list):
+                new_parts = []
+                changed_u = False
+                for part in m["content"]:
+                    if isinstance(part, dict) and part.get("type") == "text" and isinstance(part.get("text"), str):
+                        txt = part["text"]
+                        new_txt = re.sub(r"(\bUser:\s+)(Click|Tap|Press)\s+on:\s+", r"\1\2 on ", txt, flags=re.I)
+                        new_txt = re.sub(r"([^\s.!?])\s+(Then type ')", r"\1. \2", new_txt)
+                        if new_txt != txt:
+                            new_parts.append({**part, "text": new_txt})
+                            changed_u = True
+                        else:
+                            new_parts.append(part)
+                    else:
+                        new_parts.append(part)
+                if changed_u:
+                    fixed_msgs[mi] = {**m, "content": new_parts}
+                    fixed_mb = True
+        if fixed_mb:
+            new_msgs = fixed_msgs
+            tags.append("repaired_microbatch_punct")
+            need_rerender = True
+
+    if src == "SWE-bench/SWE-smith-trajectories":
+        rid_str = str(row.get("id") or "")
+        if "." in rid_str:
+            pr_gid = "swesmith_pr:" + rid_str.rsplit(".", 1)[0]
+            if row.get("group_id") != pr_gid:
+                row = {**row, "group_id": pr_gid}
+                tags.append("grouped_swesmith_by_pr")
+
     if src.startswith("xlangai/aguvis-stage2"):
         merged, did_merge = _merge_aguvis_thought_action(new_msgs)
         if did_merge:
             new_msgs = merged
             tags.append("merged_aguvis_thought_action")
+            need_rerender = True
+
+    if src == "SWE-bench/SWE-smith-trajectories":
+        stripped_obs = 0
+        normed_msgs = []
+        for m in new_msgs:
+            if m.get("role") == "tool" and isinstance(m.get("content"), str) and m["content"].startswith("OBSERVATION:\n"):
+                normed_msgs.append({**m, "content": m["content"][len("OBSERVATION:\n"):]})
+                stripped_obs += 1
+            else:
+                normed_msgs.append(m)
+        if stripped_obs:
+            new_msgs = normed_msgs
+            tags.append("stripped_swesmith_obs_prefix")
             need_rerender = True
 
     rendered = row["rendered_text"]
@@ -533,10 +737,14 @@ def build_processed_v1(
             _bind(f"img:{im}", idx)
             _bind(f"img_sha:{img_sha_cache[im]}", idx)
         pk = _norm_prompt(r["messages_json"])
-        if r["track"] != "general" and len(pk) >= 12:
-            _bind(f"prompt:{r['track']}:{pk}", idx)
-        if len(pk) >= 12:
-            _bind(f"prompt_all:{pk}", idx)
+        # Only bind prompts on text-only rows: image rows are already grouped by
+        # `gid`, `img`, and `img_sha`, and binding short generic GUI instructions
+        # ("click on settings") percolates unrelated screenshots into a 3,500-row blob.
+        if not imgs:
+            if r["track"] != "general" and len(pk) >= 12:
+                _bind(f"prompt:{r['track']}:{pk}", idx)
+            if len(pk) >= 12:
+                _bind(f"prompt_all:{pk}", idx)
 
     clusters: dict[int, list[int]] = defaultdict(list)
     for idx in range(n):
@@ -589,18 +797,18 @@ def build_processed_v1(
     if gid_overlap != 0:
         raise RuntimeError(f"Split invariant violated: train/val group_id overlap = {gid_overlap}")
 
-    # Verify zero train/val prompt overlap on procedural/knowledge AND all tracks (>=20 chars)
-    tr_p = {_norm_prompt(r["messages_json"]) for r in train_rows if r["track"] != "general"}
-    va_p = {_norm_prompt(r["messages_json"]) for r in val_rows if r["track"] != "general"}
+    # Verify zero train/val prompt overlap on text-only procedural/knowledge AND all text-only rows (>=12 chars)
+    tr_p = {_norm_prompt(r["messages_json"]) for r in train_rows if r["track"] != "general" and not json.loads(r["images_json"])}
+    va_p = {_norm_prompt(r["messages_json"]) for r in val_rows if r["track"] != "general" and not json.loads(r["images_json"])}
     tr_p.discard("")
     va_p.discard("")
     proc_prompt_overlap = len(tr_p & va_p)
 
-    tr_p_all = {_norm_prompt(r["messages_json"]) for r in train_rows}
-    va_p_all = {_norm_prompt(r["messages_json"]) for r in val_rows}
+    tr_p_all = {_norm_prompt(r["messages_json"]) for r in train_rows if not json.loads(r["images_json"])}
+    va_p_all = {_norm_prompt(r["messages_json"]) for r in val_rows if not json.loads(r["images_json"])}
     all_prompt_overlap = len({p for p in (tr_p_all & va_p_all) if len(p) >= 12})
     if all_prompt_overlap != 0:
-        raise RuntimeError(f"Split invariant violated: train/val user prompt overlap = {all_prompt_overlap}")
+        raise RuntimeError(f"Split invariant violated: train/val text-only user prompt overlap = {all_prompt_overlap}")
 
     # 6. Write Parquet shards
     (output_dir / "train").mkdir(parents=True, exist_ok=True)

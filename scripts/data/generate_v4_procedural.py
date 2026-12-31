@@ -1043,7 +1043,7 @@ def _extract_label(user_text: str) -> str:
     if m:
         return m.group(1).strip()
     cleaned = re.sub(
-        r"^(?:click|tap|press|select|open|activate)\s+(?:on\s+)?(?:the\s+)?",
+        r"^(?:click|tap|press|select|open|activate)\s+(?:on:?\s+)?(?:the\s+)?",
         "",
         user_text.strip(),
         flags=re.I,
@@ -1055,7 +1055,9 @@ def _extract_label(user_text: str) -> str:
         cut = cleaned[:36].rsplit(" ", 1)[0].strip()
         cleaned = cut or cleaned[:36].strip()
     cleaned = re.sub(r"\s+(?:the|a|an|to|of|in|on|at|for|with|and|or)$", "", cleaned, flags=re.I).strip()
-    return cleaned or "target"
+    if cleaned.lower() in ("", "on", "on:"):
+        return ""
+    return cleaned
 
 
 def generate_track2_real_gui_v4(
@@ -1138,6 +1140,8 @@ def generate_track2_real_gui_v4(
     for cand in hl_pool:
         app = _app_from_img_path(cand["img"])
         label = _extract_label(cand["text"])
+        if not label:
+            continue
         lang = _pick_lang(rng)
         tmpl = rng.choice(_HIGHLIGHT_VERBS_ES if lang == "es" else _HIGHLIGHT_VERBS_EN)
         prompt = tmpl.format(target=label)
@@ -1189,8 +1193,12 @@ def generate_track2_real_gui_v4(
         app = _app_from_img_path(cand["img"])
         phrase = rng.choice(_TYPE_PHRASES)
         vis_tok = estimate_lfm3_vision_tokens(ROOT / cand["img"], vision_cache)
+        base_txt = cand["text"].strip()
+        base_txt = re.sub(r"^(Click|Tap|Press)\s+on:\s+", r"\1 on ", base_txt, flags=re.I)
+        if base_txt and base_txt[-1] not in ".!?":
+            base_txt += "."
         built = build_v4_friday_mode_messages(
-            text=f"{cand['text']} Then type '{phrase}' and press enter.",
+            text=f"{base_txt} Then type '{phrase}' and press enter.",
             frame={"app_name": app, "frame_id": f"mb-{cand['id'][-6:]}", "dimensions": (1920, 1080)},
             assistant_tool_calls=[
                 {"name": "click", "arguments": cand["args"]},
