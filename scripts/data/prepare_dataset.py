@@ -94,6 +94,54 @@ def ensure_dict_args(raw_args: Any) -> dict[str, Any] | None:
     return None
 
 
+def _map_json_schema_type(raw_type: str) -> str:
+    t = raw_type.strip().lower()
+    if any(k in t for k in ("int", "integer")):
+        return "integer"
+    if any(k in t for k in ("float", "double", "number")):
+        return "number"
+    if "bool" in t:
+        return "boolean"
+    if any(k in t for k in ("list", "array", "tuple", "set")):
+        return "array"
+    if any(k in t for k in ("dict", "object", "map")):
+        return "object"
+    return "string"
+
+
+def normalize_parameters_schema(params: Any) -> dict[str, Any]:
+    """Normalize tool `parameters` to standard JSON Schema `{type: 'object', properties, required}`."""
+    if not isinstance(params, dict):
+        return {"type": "object", "properties": {}}
+    # Already JSON-Schema shaped (has a dict `properties` field)
+    if isinstance(params.get("properties"), dict):
+        out = dict(params)
+        raw_t = str(out.get("type") or "object").strip().lower()
+        out["type"] = "object" if raw_t in ("dict", "object", "") else _map_json_schema_type(raw_t)
+        return out
+    if not params:
+        return {"type": "object", "properties": {}}
+    # Flat RapidAPI-style dict (e.g. xLAM: {"arg": {"type": "int, optional", "description": ..., "default": ...}})
+    if all(isinstance(v, dict) for v in params.values()):
+        props: dict[str, Any] = {}
+        required: list[str] = []
+        for pname, spec in params.items():
+            raw_t = str(spec.get("type") or "string")
+            prop: dict[str, Any] = {"type": _map_json_schema_type(raw_t)}
+            if spec.get("description"):
+                prop["description"] = str(spec["description"])
+            if "default" in spec and spec["default"] != "":
+                prop["default"] = spec["default"]
+            props[pname] = prop
+            if "optional" not in raw_t.lower() and "default" not in spec:
+                required.append(pname)
+        out = {"type": "object", "properties": props}
+        if required:
+            out["required"] = required
+        return out
+    return {"type": "object", "properties": {}}
+
+
 def normalize_tool_def(tool: Any) -> dict[str, Any] | None:
     if isinstance(tool, str):
         try:
@@ -110,7 +158,9 @@ def normalize_tool_def(tool: Any) -> dict[str, Any] | None:
     if fn.get("description"):
         out["description"] = str(fn["description"])
     if fn.get("parameters") is not None:
-        out["parameters"] = fn["parameters"]
+        out["parameters"] = normalize_parameters_schema(fn["parameters"])
+    else:
+        out["parameters"] = {"type": "object", "properties": {}}
     return out
 
 
@@ -423,6 +473,43 @@ def load_tool_calling_sources(raw_root: Path) -> list[dict[str, Any]]:
     return records
 
 
+SWE_SMITH_TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
+    "bash": {
+        "name": "bash",
+        "description": "Execute a bash command inside the repository workspace.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "command": {"type": "string", "description": "Shell command to run."},
+            },
+            "required": ["command"],
+        },
+    },
+    "str_replace_editor": {
+        "name": "str_replace_editor",
+        "description": "View, create, or edit files using string replacement or insertion.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "command": {"type": "string", "description": "One of view, create, str_replace, insert, undo_edit."},
+                "path": {"type": "string", "description": "Absolute path to file or directory."},
+                "file_text": {"type": "string", "description": "File content for create."},
+                "old_str": {"type": "string", "description": "Exact text to replace."},
+                "new_str": {"type": "string", "description": "Replacement text."},
+                "insert_line": {"type": "integer", "description": "Line number for insert."},
+                "view_range": {"type": "array", "description": "Optional [start, end] line range for view."},
+            },
+            "required": ["command", "path"],
+        },
+    },
+    "submit": {
+        "name": "submit",
+        "description": "Submit the current repository patch when the task is complete.",
+        "parameters": {"type": "object", "properties": {}},
+    },
+}
+
+
 def load_terminal_coding_sources(raw_root: Path) -> list[dict[str, Any]]:
     records: list[dict[str, Any]] = []
 
@@ -441,12 +528,18 @@ def load_terminal_coding_sources(raw_root: Path) -> list[dict[str, Any]]:
                     continue
             msgs = normalize_openai_messages(raw_msgs or [])
             if msgs:
+                used = {
+                    str((tc.get("function") or tc).get("name") or "")
+                    for m in msgs
+                    for tc in (m.get("tool_calls") or [])
+                }
+                swe_tools = [SWE_SMITH_TOOL_SCHEMAS[n] for n in sorted(used) if n in SWE_SMITH_TOOL_SCHEMAS]
                 rec = make_record(
                     f"swesmith_{row.get('traj_id', idx)}",
                     "SWE-bench/SWE-smith-trajectories",
                     "terminal_coding",
                     "text",
-                    [],
+                    swe_tools,
                     msgs,
                 )
                 if rec:

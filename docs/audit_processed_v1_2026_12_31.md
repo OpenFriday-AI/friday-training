@@ -35,44 +35,57 @@ Built via `scripts/data/build_processed_v1.py` (with `track` and `group_id` pers
 | --- | ---: |
 | General input (`data/processed` legacy) | `38,887` |
 | Procedural input (`data/raw/openfriday_procedural.jsonl`) | `5,514` |
-| **Final clean rows** | **`43,058`** |
-| Train / Val split | **`41,579` / `1,479`** |
-| Text / Image+Text / Audio rows | `31,105` / `11,953` / `0` |
+| **Final clean rows** | **`41,744`** |
+| Train / Val split | **`40,290` / `1,454`** |
+| Text / Image+Text / Audio rows | `29,791` / `11,953` / `0` |
 | Unique images packed in `data/bundles/images.tar` | **`4,117` (`693.0 MB`, `missing=0`)** |
 
 ### Rows by `track`
 | Track | Total | Train | Val |
 | --- | ---: | ---: | ---: |
-| `general` | `38,036` | `36,900` | `1,136` |
-| `openfriday_friday_mode` | `3,596` | `3,426` | `170` |
-| `openfriday_docked` | `955` | `839` | `116` |
-| `knowledge_delegation` | `471` | `414` | `57` |
+| `general` | `36,722` | `35,647` | `1,075` |
+| `openfriday_friday_mode` | `3,596` | `3,403` | `193` |
+| `openfriday_docked` | `955` | `836` | `119` |
+| `knowledge_delegation` | `471` | `404` | `67` |
 
-### Rows Dropped by Hygiene Filter
+### ETL Schema Repairs Applied (`scripts/data/prepare_dataset.py` + `build_processed_v1.py`)
+- `repaired_tool_json_schema`: **`9,397`** rows (wrapped flat RapidAPI `xlam` params & normalized `"type": "dict"` into valid JSON Schema `{"type": "object", "properties": {...}, "required": [...]}` and re-rendered via `LFM3-Omni-2B` chat template).
+- `repaired_swesmith_tools`: **`838`** rows (injected real `bash`, `str_replace_editor`, and `submit` JSON schemas into `TOOLS: []` SWE-smith trajectories and re-rendered; `225` over-8K rows dropped cleanly instead of truncating).
+
+### Rows Dropped by Hygiene & Strict Schema Filter
 - `code_output_fence`: `738` (`427` also `py_sympy_boxed`)
+- `audit_reject:undeclared argument`: `825` (`ToolMind` / `xlam`)
+- `audit_reject:missing required argument`: `233` (`ToolMind` / `xlam`)
+- `over_max_length_after_repair`: `229` (mostly `SWE-smith` after adding real `<tools>` schemas)
 - `excluded_source_tinsel_alpha`: `104`
 - `legacy_retired_tool_call`: `13` (`check_documentation`, `quick_answer`, `create_spreadsheet`, `lookup_tutorial`, `update_spreadsheet`)
+- `audit_reject:unbalanced <tool_call>`: `8`
+- `audit_reject:tool observation boundary`: `7` (`interstellarninja`, `10/10` dropped)
+- `audit_reject:unbalanced <tools>`: `5`
 - `truly_empty_assistant`: `5`
+- `audit_reject:tool instructions without schemas`: `3`
 - `content_think_tag`: `3` (`2` also `rendered_think_mismatch`)
+- `audit_reject:legacy tag`: `2`
 - `verified_10gram_eval_leak`: `2`
+- `audit_reject:undeclared function`: `1`, `audit_reject:unbalanced <tool_response>`: `1`
 
 ### Independent Post-Build Verification (All Zero-Defect)
+- **`audit_friday_tokens data/processed_v1`:** **`{'rows': 41744, 'assistant_turns': 121050, 'calls': 48332} []` (`0` errors across 100% of rows)**
 - `train_val_image_overlap = 0` *(was `177`)*
 - `train_val_group_id_overlap = 0`
 - `train_val_procedural_prompt_overlap = 0` *(was `31`)*
 - `decontam_12gram_hits_dropped = 0` (checked across both `content` + `thinking`)
 - `bad_leak = 0`, `bad_tinsel = 0`, `bad_legacy = 0`, `bad_fence = 0`, `bad_empty = 0`
-- `procedural_token_audit_errors = 0`
 - `missing_imgs = 0`
 
 ### Shard Checksums (`data/processed_v1/dataset_report.json`)
 | Shard | Rows | Avg Tokens | SHA-256 |
 | --- | ---: | ---: | --- |
-| `val/val.parquet` | `1,479` | `1,924.5` | `9187677fd6338cf2ceb6460b9f2e798366755cc56970057c3959e9dcda46a7fa` |
-| `train/bucket_le_1k.parquet` | `14,917` | `605.8` | `23aec86f7574047d88754523b582ff70945389ecf88dcf84e1de40714f71a10f` |
-| `train/bucket_1k_2k.parquet` | `12,311` | `1,424.5` | `37738c7996099316e94b905d164f78c28b2c8d20c9c2f85e8876f53bf78c2ef0` |
-| `train/bucket_2k_4k.parquet` | `9,847` | `2,637.6` | `1855c35a4c59e13a9b2777aecfa7154c73bf20de9487400630704a7d37b22ab7` |
-| `train/bucket_4k_8k.parquet` | `4,504` | `6,594.6` | `86888ffa4da989351bb795f92b59918852bf7f572d3a0ef316e2448d796a8011` |
+| `val/val.parquet` | `1,454` | `1,947.4` | `5928a27de4faaf31b473610de6171e8324da2e3cefd18f9884779a6ad410abc9` |
+| `train/bucket_le_1k.parquet` | `14,850` | `608.0` | `2b00277fae1b8038e6045fbc710e17449040e603191721261219c7203c52cb5a` |
+| `train/bucket_1k_2k.parquet` | `12,063` | `1,421.9` | `f374ad5fdd134b0d1c2c8ec381d032c375438bdc582f6469e85fc8fff610d18d` |
+| `train/bucket_2k_4k.parquet` | `9,346` | `2,626.4` | `e1e3d43d9ee962aa6a316a33780eca322c3a96a40161a8e6a997cea0ba477c7f` |
+| `train/bucket_4k_8k.parquet` | `4,031` | `6,599.1` | `e87bfb4c3b71ebe0c17331c3b16614ca4d28d4317747d65841c922250ba96a5f` |
 
 ---
 

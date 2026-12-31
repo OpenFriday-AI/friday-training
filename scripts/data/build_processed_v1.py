@@ -53,8 +53,10 @@ from scripts.data.build_stage3_shards import (  # noqa: E402
     _render_record,
 )
 from scripts.data.prepare_dataset import (  # noqa: E402
+    SWE_SMITH_TOOL_SCHEMAS,
     dedup_key_text,
     load_eval_contamination_texts,
+    normalize_tools_list,
 )
 from scripts.data.quarantine_loop_data import classify_row_reasons  # noqa: E402
 
@@ -150,6 +152,56 @@ def _row_filter_reason(row: dict[str, Any], *, is_general: bool) -> list[str]:
     return reasons
 
 
+def _repair_general_row(row: dict[str, Any], tokenizer: Any) -> tuple[dict[str, Any], str | None]:
+    """Repair known ETL schema defects (xLAM flat params, ToolMind dict type, SWE-smith empty tools).
+
+    Re-renders `rendered_text` whenever `tools_json` changes so model sees valid JSON Schema.
+    Returns `(row, repair_tag_or_none)`.
+    """
+    src = row["source"]
+    raw_tools = json.loads(row["tools_json"] or "[]")
+    msgs = json.loads(row["messages_json"] or "[]")
+    repair_tag: str | None = None
+    new_tools = raw_tools
+
+    if src == "SWE-bench/SWE-smith-trajectories" and not raw_tools:
+        used = {
+            str((tc.get("function") or tc).get("name") or "")
+            for m in msgs
+            for tc in (m.get("tool_calls") or [])
+        }
+        inferred = [SWE_SMITH_TOOL_SCHEMAS[n] for n in sorted(used) if n in SWE_SMITH_TOOL_SCHEMAS]
+        if inferred:
+            new_tools = inferred
+            repair_tag = "repaired_swesmith_tools"
+    elif raw_tools:
+        normed = normalize_tools_list(raw_tools)
+        if json.dumps(normed, sort_keys=True, ensure_ascii=False) != json.dumps(raw_tools, sort_keys=True, ensure_ascii=False):
+            new_tools = normed
+            repair_tag = "repaired_tool_json_schema"
+
+    if repair_tag is not None:
+        # Preserve original vision token count delta if row has images
+        old_text_toks = len(tokenizer.encode(row["rendered_text"], add_special_tokens=False))
+        vision_delta = max(0, int(row["token_count"]) - old_text_toks) if row["num_images"] > 0 else 0
+        rendered = tokenizer.apply_chat_template(
+            msgs,
+            tools=new_tools or None,
+            tokenize=False,
+            add_generation_prompt=False,
+            preserve_thinking=True,
+        )
+        new_tok_count = len(tokenizer.encode(rendered, add_special_tokens=False)) + vision_delta
+        row = {
+            **row,
+            "tools_json": json.dumps(new_tools, ensure_ascii=False),
+            "rendered_text": rendered,
+            "token_count": int(new_tok_count),
+            "length_bucket": assign_stage3_bucket(int(new_tok_count)),
+        }
+    return row, repair_tag
+
+
 def build_processed_v1(
     *,
     general_dir: Path,
@@ -167,6 +219,7 @@ def build_processed_v1(
     print(f"[v1] Loaded {len(eval_texts):,} eval reference texts for decontamination")
 
     dropped_counts: Counter[str] = Counter()
+    repaired_counts: Counter[str] = Counter()
     dropped_by_source: Counter[str] = Counter()
     kept_general: list[dict[str, Any]] = []
     general_input = 0
@@ -204,6 +257,26 @@ def build_processed_v1(
                 if reasons:
                     for r in reasons:
                         dropped_counts[r] += 1
+                    dropped_by_source[row["source"]] += 1
+                    continue
+                # Repair ETL schema bugs (xLAM flat params, SWE-smith empty tools, ToolMind dict type)
+                try:
+                    row, repair_tag = _repair_general_row(row, tokenizer)
+                except Exception as exc:
+                    dropped_counts[f"repair_render_error:{type(exc).__name__}"] += 1
+                    dropped_by_source[row["source"]] += 1
+                    continue
+                if repair_tag:
+                    repaired_counts[repair_tag] += 1
+                if row["token_count"] > max_length_general:
+                    dropped_counts["over_max_length_after_repair"] += 1
+                    dropped_by_source[row["source"]] += 1
+                    continue
+                # Strict audit check on EVERY row — zero schema/XML mismatches allowed
+                try:
+                    check_row(row)
+                except ValueError as exc:
+                    dropped_counts[f"audit_reject:{exc}"] += 1
                     dropped_by_source[row["source"]] += 1
                     continue
                 kept_general.append(row)
@@ -416,6 +489,7 @@ def build_processed_v1(
             "procedural_token_audit_errors": len(audit_errs),
             "audio_rows": sum(1 for r in clean_rows if r["modality"] == "audio_text"),
         },
+        "repaired_counts": dict(repaired_counts),
         "dropped_reasons": dict(dropped_counts),
         "dropped_by_source": dict(dropped_by_source),
         "by_track": dict(Counter(r["track"] for r in clean_rows)),
