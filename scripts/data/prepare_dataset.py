@@ -109,13 +109,58 @@ def _map_json_schema_type(raw_type: str) -> str:
     return "string"
 
 
+def _normalize_schema_node(node: Any) -> Any:
+    """Recursively normalize JSON Schema node types (`int`->`integer`, `float`->`number`, `dict`->`object`, drop `any`)."""
+    if not isinstance(node, dict):
+        return node
+    out = dict(node)
+    if "enum" in out:
+        ev = out["enum"]
+        if ev is None or ev == [] or ev == [None]:
+            out.pop("enum", None)
+    if "type" in out:
+        raw_t = out["type"]
+        if isinstance(raw_t, str):
+            tl = raw_t.strip().lower()
+            if tl in ("any", ""):
+                out.pop("type", None)
+            elif tl not in ("string", "integer", "number", "boolean", "array", "object", "null"):
+                out["type"] = _map_json_schema_type(tl)
+        elif isinstance(raw_t, list):
+            norm_list: list[str] = []
+            for item in raw_t:
+                if not isinstance(item, str):
+                    continue
+                il = item.strip().lower()
+                if il in ("any", ""):
+                    norm_list = []
+                    break
+                mapped = il if il in ("string", "integer", "number", "boolean", "array", "object", "null") else _map_json_schema_type(il)
+                if mapped not in norm_list:
+                    norm_list.append(mapped)
+            if norm_list:
+                out["type"] = norm_list[0] if len(norm_list) == 1 else norm_list
+            else:
+                out.pop("type", None)
+    if isinstance(out.get("properties"), dict):
+        out["properties"] = {
+            k: _normalize_schema_node(v) for k, v in out["properties"].items()
+        }
+    if isinstance(out.get("items"), dict):
+        out["items"] = _normalize_schema_node(out["items"])
+    for comb in ("anyOf", "oneOf", "allOf"):
+        if isinstance(out.get(comb), list):
+            out[comb] = [_normalize_schema_node(sub) for sub in out[comb]]
+    return out
+
+
 def normalize_parameters_schema(params: Any) -> dict[str, Any]:
     """Normalize tool `parameters` to standard JSON Schema `{type: 'object', properties, required}`."""
     if not isinstance(params, dict):
         return {"type": "object", "properties": {}}
     # Already JSON-Schema shaped (has a dict `properties` field)
     if isinstance(params.get("properties"), dict):
-        out = dict(params)
+        out = _normalize_schema_node(params)
         raw_t = str(out.get("type") or "object").strip().lower()
         out["type"] = "object" if raw_t in ("dict", "object", "") else _map_json_schema_type(raw_t)
         return out
@@ -188,9 +233,11 @@ def normalize_tools_list(raw_tools: Any) -> list[dict[str, Any]]:
         return [t] if t else []
     if isinstance(raw_tools, list):
         out = []
+        seen_names: set[str] = set()
         for item in raw_tools:
             t = normalize_tool_def(item)
-            if t:
+            if t and t["name"] not in seen_names:
+                seen_names.add(t["name"])
                 out.append(t)
         return out
     return []
@@ -585,8 +632,9 @@ def load_terminal_coding_sources(raw_root: Path) -> list[dict[str, Any]]:
                         obs_str = json.dumps(obs, ensure_ascii=False) if not isinstance(obs, str) else obs
                         msgs.append({"role": "tool", "content": obs_str})
             if msgs:
+                trial_id = str(row.get("trial_id") or "").strip() or str(idx)
                 rec = make_record(
-                    f"tbench_{row.get('trial_id', idx)}",
+                    f"tbench_{trial_id}",
                     "yoonholee/terminalbench-trajectories",
                     "terminal_coding",
                     "text",
@@ -932,7 +980,7 @@ def load_gui_sources(raw_root: Path, base_dir: Path, seed: int) -> list[dict[str
 # =========================================================================
 
 def estimate_lfm3_vision_tokens(img_path: Path, size_cache: dict[str, int]) -> int:
-    """Exact Lfm3VlImageProcessor vision token count: 32x32 px per merged token with pixel area bounds."""
+    """Exact Lfm3VlImageProcessor vision token count using smart_resize (factor=32)."""
     key = str(img_path)
     if key in size_cache:
         return size_cache[key]
@@ -941,18 +989,22 @@ def estimate_lfm3_vision_tokens(img_path: Path, size_cache: dict[str, int]) -> i
             w, h = im.size
     except Exception:
         return 0
-    pixels = w * h
-    longest_edge = 2097152
-    shortest_edge = 65536
-    if pixels > longest_edge:
-        scale = math.sqrt(longest_edge / pixels)
-        w = max(32, int(round(w * scale)))
-        h = max(32, int(round(h * scale)))
-    elif pixels < shortest_edge and pixels > 0:
-        scale = math.sqrt(shortest_edge / pixels)
-        w = max(32, int(round(w * scale)))
-        h = max(32, int(round(h * scale)))
-    tokens = math.ceil(w / 32) * math.ceil(h / 32)
+    if w <= 0 or h <= 0:
+        return 0
+    factor = 32  # patch_size=16 * merge_size=2
+    min_pixels = 65536
+    max_pixels = 2097152
+    h_bar = max(factor, round(h / factor) * factor)
+    w_bar = max(factor, round(w / factor) * factor)
+    if h_bar * w_bar > max_pixels:
+        beta = math.sqrt((h * w) / max_pixels)
+        h_bar = max(factor, math.floor(h / beta / factor) * factor)
+        w_bar = max(factor, math.floor(w / beta / factor) * factor)
+    elif h_bar * w_bar < min_pixels:
+        beta = math.sqrt(min_pixels / (h * w))
+        h_bar = math.ceil(h * beta / factor) * factor
+        w_bar = math.ceil(w * beta / factor) * factor
+    tokens = (h_bar // factor) * (w_bar // factor)
     size_cache[key] = tokens
     return tokens
 
@@ -979,7 +1031,8 @@ def render_and_count(
         estimate_lfm3_vision_tokens(base_dir / img_rel, vision_cache)
         for img_rel in rec["images"]
     )
-    return rendered, text_tokens + vis_tokens
+    # Each <|image|> placeholder token is replaced in-place by its merged vision tokens
+    return rendered, text_tokens - len(rec["images"]) + vis_tokens
 
 
 def fit_within_max_tokens(

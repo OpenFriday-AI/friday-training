@@ -55,12 +55,16 @@ from scripts.data.build_stage3_shards import (  # noqa: E402
 from scripts.data.prepare_dataset import (  # noqa: E402
     SWE_SMITH_TOOL_SCHEMAS,
     dedup_key_text,
+    estimate_lfm3_vision_tokens,
     load_eval_contamination_texts,
     normalize_tools_list,
 )
 from scripts.data.quarantine_loop_data import classify_row_reasons  # noqa: E402
 
-EXCLUDED_SOURCES = frozenset({"friday_harness/tinsel_alpha"})
+EXCLUDED_SOURCES = frozenset({
+    "friday_harness/tinsel_alpha",
+    "yoonholee/terminalbench-trajectories",  # Corrupted: 0 tool defs/calls, 565/566 orphan tool turns, 529 dup IDs, $31 placeholders, null bytes
+})
 LEGACY_RETIRED_TOOLS = frozenset({
     "check_documentation",
     "quick_answer",
@@ -105,6 +109,18 @@ def has_legacy_tool_call(rendered_text: str) -> bool:
     return any(f"<function={tool}>" in rendered_text for tool in LEGACY_RETIRED_TOOLS)
 
 
+def has_legacy_tool_def(tools_json: str) -> bool:
+    try:
+        tools = json.loads(tools_json or "[]")
+    except Exception:
+        return False
+    for t in tools:
+        fn = t.get("function", t) if isinstance(t, dict) else {}
+        if str(fn.get("name") or "") in LEGACY_RETIRED_TOOLS:
+            return True
+    return False
+
+
 def _norm_prompt(messages_json: str) -> str:
     try:
         msgs = json.loads(messages_json)
@@ -113,8 +129,15 @@ def _norm_prompt(messages_json: str) -> str:
     for m in msgs:
         if m.get("role") == "user":
             c = m.get("content")
+            if isinstance(c, list):
+                c = " ".join(
+                    str(x.get("text") or "")
+                    for x in c
+                    if isinstance(x, dict) and x.get("type") == "text"
+                )
             if isinstance(c, str):
-                return " ".join(re.findall(r"[a-z0-9]+", c.lower()))
+                # Unicode-aware normalization so CJK/Cyrillic/accented prompts are never stripped to ""
+                return " ".join(re.findall(r"\w+", c.casefold()))
     return ""
 
 
@@ -137,12 +160,16 @@ class _UnionFind:
 def _row_filter_reason(row: dict[str, Any], *, is_general: bool) -> list[str]:
     reasons: list[str] = []
     if str(row.get("source") or "") in EXCLUDED_SOURCES:
-        reasons.append("excluded_source_tinsel_alpha")
+        reasons.append("excluded_source")
     if str(row.get("id") or "") in VERIFIED_10GRAM_LEAK_IDS:
         reasons.append("verified_10gram_eval_leak")
     rt = str(row.get("rendered_text") or "")
+    if "\x00" in rt:
+        reasons.append("null_byte")
     if has_legacy_tool_call(rt):
         reasons.append("legacy_retired_tool_call")
+    if has_legacy_tool_def(str(row.get("tools_json") or "[]")):
+        reasons.append("legacy_retired_tool_definition")
 
     # Apply deterministic TIR / empty / think-tag quarantine.
     # Note: Friday Mode system prompt contains literal example prose "<think>" / "</think>",
@@ -152,17 +179,52 @@ def _row_filter_reason(row: dict[str, Any], *, is_general: bool) -> list[str]:
     return reasons
 
 
-def _repair_general_row(row: dict[str, Any], tokenizer: Any) -> tuple[dict[str, Any], str | None]:
-    """Repair known ETL schema defects (xLAM flat params, ToolMind dict type, SWE-smith empty tools).
+def _merge_aguvis_thought_action(msgs: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], bool]:
+    """Merge aguvis consecutive `(assistant[thought], assistant[action])` into 1 canonical turn."""
+    if (
+        len(msgs) >= 2
+        and msgs[-2].get("role") == "assistant"
+        and msgs[-1].get("role") == "assistant"
+        and not msgs[-2].get("tool_calls")
+        and not msgs[-1].get("tool_calls")
+    ):
+        prev_m = msgs[-2]
+        last_m = msgs[-1]
+        thought_parts = [
+            str(prev_m.get("thinking") or "").strip(),
+            str(prev_m.get("content") or "").strip(),
+            str(last_m.get("thinking") or "").strip(),
+        ]
+        merged_thinking = "\n".join(p for p in thought_parts if p)
+        merged_last = {
+            **last_m,
+            "thinking": merged_thinking,
+            "content": str(last_m.get("content") or ""),
+        }
+        return msgs[:-2] + [merged_last], True
+    return msgs, False
 
-    Re-renders `rendered_text` whenever `tools_json` changes so model sees valid JSON Schema.
-    Returns `(row, repair_tag_or_none)`.
+
+def _repair_general_row(
+    row: dict[str, Any],
+    tokenizer: Any,
+    vision_cache: dict[str, int] | None = None,
+) -> tuple[dict[str, Any], list[str]]:
+    """Repair known ETL schema defects and sync exact LFM3 vision token counts.
+
+    Repairs:
+      - SWE-smith empty `tools` -> inject real `bash`, `str_replace_editor`, `submit` schemas
+      - Recursive JSON Schema normalization (`int`/`float`/`dict`/`any`, bogus `enum: [None]`, dup tool names)
+      - Aguvis consecutive `(assistant[thought], assistant[action])` -> 1 turn with `<think>`
+      - Image rows -> exact `smart_resize` (factor=32) token_count & length_bucket
     """
     src = row["source"]
     raw_tools = json.loads(row["tools_json"] or "[]")
     msgs = json.loads(row["messages_json"] or "[]")
-    repair_tag: str | None = None
+    tags: list[str] = []
     new_tools = raw_tools
+    new_msgs = msgs
+    need_rerender = False
 
     if src == "SWE-bench/SWE-smith-trajectories" and not raw_tools:
         used = {
@@ -173,33 +235,71 @@ def _repair_general_row(row: dict[str, Any], tokenizer: Any) -> tuple[dict[str, 
         inferred = [SWE_SMITH_TOOL_SCHEMAS[n] for n in sorted(used) if n in SWE_SMITH_TOOL_SCHEMAS]
         if inferred:
             new_tools = inferred
-            repair_tag = "repaired_swesmith_tools"
+            tags.append("repaired_swesmith_tools")
+            need_rerender = True
     elif raw_tools:
+        # Reject conflicting duplicate tool names (same name, different parameters schema)
+        by_name: dict[str, str] = {}
+        for t in raw_tools:
+            fn = t.get("function", t) if isinstance(t, dict) else {}
+            tname = str(fn.get("name") or "").strip()
+            canon = json.dumps(fn, sort_keys=True, ensure_ascii=False)
+            if tname in by_name and by_name[tname] != canon:
+                raise ValueError(f"conflicting duplicate tool definition: {tname}")
+            by_name[tname] = canon
         normed = normalize_tools_list(raw_tools)
         if json.dumps(normed, sort_keys=True, ensure_ascii=False) != json.dumps(raw_tools, sort_keys=True, ensure_ascii=False):
             new_tools = normed
-            repair_tag = "repaired_tool_json_schema"
+            tags.append("repaired_tool_json_schema")
+            need_rerender = True
 
-    if repair_tag is not None:
-        # Preserve original vision token count delta if row has images
-        old_text_toks = len(tokenizer.encode(row["rendered_text"], add_special_tokens=False))
-        vision_delta = max(0, int(row["token_count"]) - old_text_toks) if row["num_images"] > 0 else 0
+    if src.startswith("xlangai/aguvis-stage2"):
+        merged, did_merge = _merge_aguvis_thought_action(new_msgs)
+        if did_merge:
+            new_msgs = merged
+            tags.append("merged_aguvis_thought_action")
+            need_rerender = True
+
+    rendered = row["rendered_text"]
+    if need_rerender:
+        sys_embeds_tools = (
+            new_msgs
+            and new_msgs[0].get("role") == "system"
+            and isinstance(new_msgs[0].get("content"), str)
+            and "<tools>\n" in new_msgs[0]["content"]
+        )
         rendered = tokenizer.apply_chat_template(
-            msgs,
-            tools=new_tools or None,
+            new_msgs,
+            tools=None if sys_embeds_tools else (new_tools or None),
             tokenize=False,
             add_generation_prompt=False,
             preserve_thinking=True,
         )
-        new_tok_count = len(tokenizer.encode(rendered, add_special_tokens=False)) + vision_delta
+
+    # Recompute exact token count (and sync length_bucket) whenever re-rendered OR image row
+    new_tok_count = int(row["token_count"])
+    if need_rerender or int(row["num_images"]) > 0:
+        text_toks = len(tokenizer.encode(rendered, add_special_tokens=False))
+        imgs = json.loads(row["images_json"] or "[]")
+        if imgs and vision_cache is not None:
+            vis_toks = sum(estimate_lfm3_vision_tokens(ROOT / im, vision_cache) for im in imgs)
+            new_tok_count = text_toks - len(imgs) + vis_toks
+            if new_tok_count != int(row["token_count"]) and not need_rerender:
+                tags.append("resynced_image_token_count")
+        else:
+            new_tok_count = text_toks
+
+    new_bucket = assign_stage3_bucket(int(new_tok_count))
+    if need_rerender or new_tok_count != int(row["token_count"]) or new_bucket != row["length_bucket"]:
         row = {
             **row,
             "tools_json": json.dumps(new_tools, ensure_ascii=False),
+            "messages_json": json.dumps(new_msgs, ensure_ascii=False),
             "rendered_text": rendered,
             "token_count": int(new_tok_count),
-            "length_bucket": assign_stage3_bucket(int(new_tok_count)),
+            "length_bucket": new_bucket,
         }
-    return row, repair_tag
+    return row, tags
 
 
 def build_processed_v1(
@@ -207,6 +307,7 @@ def build_processed_v1(
     general_dir: Path,
     procedural_jsonl: Path,
     output_dir: Path,
+    existing_v1_dir: Path | None = None,
     model_dir: Path = ROOT / "models" / "LFM3-Omni-2B",
     val_ratio_general: float = 0.03,
     val_ratio_procedural: float = 0.12,
@@ -221,103 +322,123 @@ def build_processed_v1(
     dropped_counts: Counter[str] = Counter()
     repaired_counts: Counter[str] = Counter()
     dropped_by_source: Counter[str] = Counter()
+    vision_cache: dict[str, int] = {}
     kept_general: list[dict[str, Any]] = []
+    kept_proc: list[dict[str, Any]] = []
     general_input = 0
+    proc_input = 0
 
-    # 1. Load & clean general Stage-1 rows
-    if general_dir.is_dir():
-        for p in sorted(general_dir.rglob("*.parquet")):
+    def _process_row(row: dict[str, Any], *, is_general: bool) -> dict[str, Any] | None:
+        if is_general and row["token_count"] > max_length_general:
+            dropped_counts["over_max_length_general"] += 1
+            dropped_by_source[row["source"]] += 1
+            return None
+        reasons = _row_filter_reason(row, is_general=is_general)
+        if reasons:
+            for r in reasons:
+                dropped_counts[r] += 1
+            dropped_by_source[row["source"]] += 1
+            return None
+        try:
+            row, rtags = _repair_general_row(row, tokenizer, vision_cache=vision_cache)
+        except Exception as exc:
+            dropped_counts[f"repair_render_error:{type(exc).__name__}"] += 1
+            dropped_by_source[row["source"]] += 1
+            return None
+        for tag in rtags:
+            repaired_counts[tag] += 1
+        if is_general and row["token_count"] > max_length_general:
+            dropped_counts["over_max_length_after_repair"] += 1
+            dropped_by_source[row["source"]] += 1
+            return None
+        try:
+            check_row(row)
+        except ValueError as exc:
+            dropped_counts[f"audit_reject:{exc}"] += 1
+            dropped_by_source[row["source"]] += 1
+            return None
+        return row
+
+    if existing_v1_dir is not None:
+        print(f"[v1] Re-cleaning canonical dataset from {existing_v1_dir}")
+        for p in sorted(existing_v1_dir.rglob("*.parquet")):
             tbl = pq.read_table(p)
             cols = {name: tbl[name].to_pylist() for name in tbl.column_names}
             for i in range(tbl.num_rows):
-                general_input += 1
-                imgs_json = cols["images_json"][i] or "[]"
-                imgs = json.loads(imgs_json)
-                gid = f"img:{imgs[0]}" if imgs else str(cols["id"][i])
-                row = {
-                    "id": str(cols["id"][i]),
-                    "source": str(cols["source"][i]),
-                    "track": "general",
-                    "category": str(cols["category"][i]),
-                    "group_id": gid,
-                    "modality": str(cols["modality"][i]),
-                    "length_bucket": str(cols["length_bucket"][i]),
-                    "token_count": int(cols["token_count"][i]),
-                    "num_images": int(cols["num_images"][i]),
-                    "images_json": imgs_json,
-                    "tools_json": cols["tools_json"][i] or "[]",
-                    "messages_json": cols["messages_json"][i] or "[]",
-                    "rendered_text": str(cols["rendered_text"][i]),
-                }
-                if row["token_count"] > max_length_general:
-                    dropped_counts["over_max_length_general"] += 1
-                    dropped_by_source[row["source"]] += 1
-                    continue
-                reasons = _row_filter_reason(row, is_general=True)
-                if reasons:
-                    for r in reasons:
-                        dropped_counts[r] += 1
-                    dropped_by_source[row["source"]] += 1
-                    continue
-                # Repair ETL schema bugs (xLAM flat params, SWE-smith empty tools, ToolMind dict type)
-                try:
-                    row, repair_tag = _repair_general_row(row, tokenizer)
-                except Exception as exc:
-                    dropped_counts[f"repair_render_error:{type(exc).__name__}"] += 1
-                    dropped_by_source[row["source"]] += 1
-                    continue
-                if repair_tag:
-                    repaired_counts[repair_tag] += 1
-                if row["token_count"] > max_length_general:
-                    dropped_counts["over_max_length_after_repair"] += 1
-                    dropped_by_source[row["source"]] += 1
-                    continue
-                # Strict audit check on EVERY row — zero schema/XML mismatches allowed
-                try:
-                    check_row(row)
-                except ValueError as exc:
-                    dropped_counts[f"audit_reject:{exc}"] += 1
-                    dropped_by_source[row["source"]] += 1
-                    continue
-                kept_general.append(row)
-        print(f"[v1] General: {general_input:,} input -> {len(kept_general):,} after hygiene filters")
+                track = str(cols["track"][i])
+                is_gen = track == "general"
+                if is_gen:
+                    general_input += 1
+                else:
+                    proc_input += 1
+                row = {name: cols[name][i] for name in tbl.column_names}
+                row["token_count"] = int(row["token_count"])
+                row["num_images"] = int(row["num_images"])
+                cleaned = _process_row(row, is_general=is_gen)
+                if cleaned is not None:
+                    (kept_general if is_gen else kept_proc).append(cleaned)
+        print(f"[v1] Existing v1: gen {general_input:,}->{len(kept_general):,}, proc {proc_input:,}->{len(kept_proc):,}")
     else:
-        print(f"[v1][warn] General dir not found: {general_dir}")
+        # 1. Load & clean general Stage-1 rows
+        if general_dir.is_dir():
+            for p in sorted(general_dir.rglob("*.parquet")):
+                tbl = pq.read_table(p)
+                cols = {name: tbl[name].to_pylist() for name in tbl.column_names}
+                for i in range(tbl.num_rows):
+                    general_input += 1
+                    imgs_json = cols["images_json"][i] or "[]"
+                    imgs = json.loads(imgs_json)
+                    gid = f"img:{imgs[0]}" if imgs else str(cols["id"][i])
+                    row = {
+                        "id": str(cols["id"][i]),
+                        "source": str(cols["source"][i]),
+                        "track": "general",
+                        "category": str(cols["category"][i]),
+                        "group_id": gid,
+                        "modality": str(cols["modality"][i]),
+                        "length_bucket": str(cols["length_bucket"][i]),
+                        "token_count": int(cols["token_count"][i]),
+                        "num_images": int(cols["num_images"][i]),
+                        "images_json": imgs_json,
+                        "tools_json": cols["tools_json"][i] or "[]",
+                        "messages_json": cols["messages_json"][i] or "[]",
+                        "rendered_text": str(cols["rendered_text"][i]),
+                    }
+                    cleaned = _process_row(row, is_general=True)
+                    if cleaned is not None:
+                        kept_general.append(cleaned)
+            print(f"[v1] General: {general_input:,} input -> {len(kept_general):,} after hygiene filters")
+        else:
+            print(f"[v1][warn] General dir not found: {general_dir}")
 
-    # 2. Load, render & audit procedural OpenFriday JSONL
-    kept_proc: list[dict[str, Any]] = []
-    proc_input = 0
-    if procedural_jsonl.is_file():
-        for line in procedural_jsonl.read_text(encoding="utf-8").splitlines():
-            line = line.strip()
-            if not line:
-                continue
-            proc_input += 1
-            rec = json.loads(line)
-            if str(rec.get("source") or "") in EXCLUDED_SOURCES:
-                dropped_counts["excluded_source_tinsel_alpha"] += 1
-                continue
-            try:
-                base_row = _render_record(rec, tokenizer)
-            except ValueError as exc:
-                dropped_counts[f"proc_render:{exc}"] += 1
-                continue
-            track = category_to_track(base_row["category"], str(rec.get("mode") or ""))
-            row = {
-                **base_row,
-                "track": track,
-                "group_id": str(rec.get("group_id") or base_row["id"]),
-            }
-            reasons = _row_filter_reason(row, is_general=False)
-            if reasons:
-                for r in reasons:
-                    dropped_counts[r] += 1
-                dropped_by_source[row["source"]] += 1
-                continue
-            kept_proc.append(row)
-        print(f"[v1] Procedural: {proc_input:,} input -> {len(kept_proc):,} rendered & audited")
-    else:
-        raise FileNotFoundError(f"Procedural JSONL not found: {procedural_jsonl}")
+        # 2. Load, render & audit procedural OpenFriday JSONL
+        if procedural_jsonl.is_file():
+            for line in procedural_jsonl.read_text(encoding="utf-8").splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                proc_input += 1
+                rec = json.loads(line)
+                if str(rec.get("source") or "") in EXCLUDED_SOURCES:
+                    dropped_counts["excluded_source"] += 1
+                    continue
+                try:
+                    base_row = _render_record(rec, tokenizer)
+                except ValueError as exc:
+                    dropped_counts[f"proc_render:{exc}"] += 1
+                    continue
+                track = category_to_track(base_row["category"], str(rec.get("mode") or ""))
+                row = {
+                    **base_row,
+                    "track": track,
+                    "group_id": str(rec.get("group_id") or base_row["id"]),
+                }
+                cleaned = _process_row(row, is_general=False)
+                if cleaned is not None:
+                    kept_proc.append(cleaned)
+            print(f"[v1] Procedural: {proc_input:,} input -> {len(kept_proc):,} rendered & audited")
+        else:
+            raise FileNotFoundError(f"Procedural JSONL not found: {procedural_jsonl}")
 
     # 3. Dedup procedural rows (SHA-256 + MinHash 0.85)
     proc_keys = [
@@ -334,8 +455,30 @@ def build_processed_v1(
     kept_proc = [kept_proc[i] for i in mh_keep]
     print(f"[v1] Procedural after dedup: {len(kept_proc):,}")
 
+    # 3b. Exact dedup across ALL rows by (dedup_key_text + tools_json)
+    #     Preserves contrastive (same prompt, no tools) vs (same prompt, distractor tools) pairs
+    #     while removing true redundant exact duplicates inside ToolMind / tulu3 / tool_abstention.
+    combined_pre = kept_general + kept_proc
+    full_dedup_keys = [
+        dedup_key_text(
+            {"messages": json.loads(r["messages_json"]), "images": json.loads(r["images_json"])},
+            include_system=False,
+        )
+        + "\n__tools__:"
+        + json.dumps(json.loads(r["tools_json"] or "[]"), sort_keys=True, ensure_ascii=False)
+        for r in combined_pre
+    ]
+    all_exact_keep = set(rust_dataprep.exact_dedup_indices(full_dedup_keys))
+    if len(all_exact_keep) < len(combined_pre):
+        dropped_dup = len(combined_pre) - len(all_exact_keep)
+        print(f"[v1] Dropped {dropped_dup} exact duplicate rows (messages+images+tools)")
+        for idx in range(len(combined_pre)):
+            if idx not in all_exact_keep:
+                dropped_counts["exact_duplicate_row"] += 1
+                dropped_by_source[combined_pre[idx]["source"]] += 1
+    all_rows = [r for i, r in enumerate(combined_pre) if i in all_exact_keep]
+
     # 4. Combined 12-gram decontamination check across BOTH thinking + content
-    all_rows = kept_general + kept_proc
     all_keys = [
         dedup_key_text(
             {"messages": json.loads(r["messages_json"]), "images": json.loads(r["images_json"])},
@@ -350,8 +493,27 @@ def build_processed_v1(
             dropped_counts["decontam_12gram_thinking_or_content"] += 1
             dropped_by_source[all_rows[idx]["source"]] += 1
     clean_rows = [r for i, r in enumerate(all_rows) if i not in contam_12]
+    clean_keys = [k for i, k in enumerate(all_keys) if i not in contam_12]
 
-    # 5. Union-Find grouped split (group_id + ALL image paths + normalized prompt for non-general)
+    # Verify unique IDs
+    seen_ids: set[str] = set()
+    dup_id_count = 0
+    for r in clean_rows:
+        if r["id"] in seen_ids:
+            dup_id_count += 1
+        seen_ids.add(r["id"])
+    if dup_id_count:
+        raise RuntimeError(f"Duplicate row IDs detected: {dup_id_count}")
+
+    # 5. Union-Find grouped split (group_id + ALL image paths + image SHA-256 + normalized first user prompt)
+    img_sha_cache: dict[str, str] = {}
+    for r in clean_rows:
+        if r["images_json"]:
+            for im in json.loads(r["images_json"]):
+                if im not in img_sha_cache:
+                    fp = ROOT / im
+                    img_sha_cache[im] = hashlib.sha256(fp.read_bytes()).hexdigest() if fp.is_file() else im
+
     n = len(clean_rows)
     uf = _UnionFind(n)
     key_owner: dict[str, int] = {}
@@ -364,13 +526,17 @@ def build_processed_v1(
 
     for idx, r in enumerate(clean_rows):
         _bind(f"gid:{r['group_id']}", idx)
+        dk_hash = hashlib.sha256(" ".join(clean_keys[idx].casefold().split()).encode("utf-8")).hexdigest()
+        _bind(f"dk:{dk_hash}", idx)
         imgs = json.loads(r["images_json"]) if r["images_json"] else []
         for im in imgs:
             _bind(f"img:{im}", idx)
-        if r["track"] != "general":
-            pk = _norm_prompt(r["messages_json"])
-            if len(pk) >= 12:
-                _bind(f"prompt:{r['track']}:{pk}", idx)
+            _bind(f"img_sha:{img_sha_cache[im]}", idx)
+        pk = _norm_prompt(r["messages_json"])
+        if r["track"] != "general" and len(pk) >= 12:
+            _bind(f"prompt:{r['track']}:{pk}", idx)
+        if len(pk) >= 12:
+            _bind(f"prompt_all:{pk}", idx)
 
     clusters: dict[int, list[int]] = defaultdict(list)
     for idx in range(n):
@@ -403,12 +569,18 @@ def build_processed_v1(
     rng.shuffle(val_rows)
     rng.shuffle(train_rows)
 
-    # Verify zero train/val image overlap
+    # Verify zero train/val image path AND SHA-256 overlap
     tr_imgs = {im for r in train_rows for im in json.loads(r["images_json"])}
     va_imgs = {im for r in val_rows for im in json.loads(r["images_json"])}
     img_overlap = len(tr_imgs & va_imgs)
     if img_overlap != 0:
         raise RuntimeError(f"Split invariant violated: train/val image overlap = {img_overlap}")
+
+    tr_img_shas = {img_sha_cache[im] for im in tr_imgs}
+    va_img_shas = {img_sha_cache[im] for im in va_imgs}
+    img_sha_overlap = len(tr_img_shas & va_img_shas)
+    if img_sha_overlap != 0:
+        raise RuntimeError(f"Split invariant violated: train/val image SHA-256 overlap = {img_sha_overlap}")
 
     # Verify zero train/val group_id overlap
     tr_gids = {r["group_id"] for r in train_rows}
@@ -417,12 +589,18 @@ def build_processed_v1(
     if gid_overlap != 0:
         raise RuntimeError(f"Split invariant violated: train/val group_id overlap = {gid_overlap}")
 
-    # Verify zero train/val prompt overlap on procedural/knowledge tracks
+    # Verify zero train/val prompt overlap on procedural/knowledge AND all tracks (>=20 chars)
     tr_p = {_norm_prompt(r["messages_json"]) for r in train_rows if r["track"] != "general"}
     va_p = {_norm_prompt(r["messages_json"]) for r in val_rows if r["track"] != "general"}
     tr_p.discard("")
     va_p.discard("")
     proc_prompt_overlap = len(tr_p & va_p)
+
+    tr_p_all = {_norm_prompt(r["messages_json"]) for r in train_rows}
+    va_p_all = {_norm_prompt(r["messages_json"]) for r in val_rows}
+    all_prompt_overlap = len({p for p in (tr_p_all & va_p_all) if len(p) >= 12})
+    if all_prompt_overlap != 0:
+        raise RuntimeError(f"Split invariant violated: train/val user prompt overlap = {all_prompt_overlap}")
 
     # 6. Write Parquet shards
     (output_dir / "train").mkdir(parents=True, exist_ok=True)
@@ -482,8 +660,11 @@ def build_processed_v1(
             "verified_10gram_leaks_dropped": sorted(VERIFIED_10GRAM_LEAK_IDS),
             "decontam_12gram_hits_dropped": len(contam_12),
             "train_val_image_overlap": img_overlap,
+            "train_val_image_sha256_overlap": img_sha_overlap,
             "train_val_group_id_overlap": gid_overlap,
             "train_val_procedural_prompt_overlap": proc_prompt_overlap,
+            "train_val_all_prompt_overlap": all_prompt_overlap,
+            "duplicate_ids": dup_id_count,
             "excluded_sources": sorted(EXCLUDED_SOURCES),
             "legacy_retired_tools_blocked": sorted(LEGACY_RETIRED_TOOLS),
             "procedural_token_audit_errors": len(audit_errs),
@@ -517,12 +698,14 @@ def main() -> int:
     parser.add_argument("--general-dir", type=Path, default=ROOT / "data" / "processed")
     parser.add_argument("--procedural-jsonl", type=Path, default=ROOT / "data" / "raw" / "openfriday_procedural.jsonl")
     parser.add_argument("--output-dir", type=Path, default=ROOT / "data" / "processed_v1")
+    parser.add_argument("--existing-v1-dir", type=Path, default=None)
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
     return build_processed_v1(
         general_dir=args.general_dir,
         procedural_jsonl=args.procedural_jsonl,
         output_dir=args.output_dir,
+        existing_v1_dir=args.existing_v1_dir,
         seed=args.seed,
     )
 

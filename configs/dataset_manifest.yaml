@@ -64,17 +64,8 @@ datasets:
     notes: "Tool-call vs plain-chat boundary & abstention"
 
   # =========================================================================
-  # 2. Terminal / FileOps / Coding Trajectories (25% -> 12,000 raw)
+  # 2. Terminal / FileOps / Coding Trajectories (8,000 raw; terminalbench excluded)
   # =========================================================================
-  - name: terminalbench_trajectories
-    mode: hf_stream
-    repo_id: yoonholee/terminalbench-trajectories
-    category: terminal_coding
-    modality: text
-    split: train
-    max_samples: 4000
-    notes: "Pure Linux/CLI sysadmin, file ops, build tools, networking"
-
   - name: swe_smith_trajectories
     mode: hf_stream
     repo_id: SWE-bench/SWE-smith-trajectories

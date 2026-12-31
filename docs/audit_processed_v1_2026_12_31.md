@@ -102,3 +102,38 @@ Built via `scripts/data/build_processed_v1.py` (with `track` and `group_id` pers
 ### Known Remaining Data Gaps (Intentional, Not Hallucinated)
 - **Audio rows:** `0` (rely on SHA-256-frozen audio towers + `librispeech_clean` regression parity gate `>= 0.955`).
 - **Friday Mode `drag` / multi-frame delta pairs:** `0` (no real screenshots yet).
+
+---
+
+## 4. Second-Pass Deep Audit & Remediation (2026-12-31)
+
+A follow-up byte-level audit uncovered 9 real defects missed by the first pass — all fixed at the root cause in `prepare_dataset.py`, `audit_friday_tokens.py`, and `build_processed_v1.py`, then rebuilt cleanly into `data/processed_v1/` (previous snapshot moved to `~/.local/share/Trash/files/processed_v1_pre_deep_audit_2026_12_31/`).
+
+### Defects Found & Fixed
+| Defect | Before | After | Root-Cause Fix |
+| --- | ---: | ---: | --- |
+| Corrupted `yoonholee/terminalbench-trajectories` rows (0 tool defs/calls, 565/566 orphan `role=tool`, 529 dup `tbench_` IDs, 433 mid-dialogue `system`, 3 `\x00` bytes, `$31` placeholders) | `566` rows (`529` dup IDs) | **`0`** | Excluded in `build_processed_v1.py`; fixed empty `trial_id` fallback in `prepare_dataset.py` |
+| `aguvis` split `('assistant'[thought], 'assistant'[action])` turns | `2,620` pairs | **`0`** | Merged thought into `<think>...</think>` on single canonical assistant turn and re-rendered |
+| Invalid JSON Schema types inside `properties` (`ToolMind`: `float`, `int`, `dict`, `any`) + bogus Hermes `enum: [None]` | `20,071` bad types, `173` bogus enums | **`0`** | Made `normalize_parameters_schema()` recursive (`_normalize_schema_node`) and re-rendered `4,423` rows |
+| Upstream arg type/enum mismatches, `required_not_in_properties`, conflicting duplicate tool names | `237` / `9` / `2` / `7` | **`0`** | Enforced recursively in `audit_friday_tokens.check_row()` and dropped failing rows |
+| Retired legacy tools inside `<tools>` definitions (`tool_abstention`) | `36` rows | **`0`** | Blocked `LEGACY_RETIRED_TOOLS` in definitions as well as calls |
+| Exact redundant duplicate rows (`messages+images+tools`) | `13` rows | **`0`** | Added global exact dedup by `(dedup_key_text, tools_json)` (keeps contrastive `tool_abstention` vs `tulu3` pairs) |
+| Train/val leakage (ASCII-only prompt regex missed CJK/Cyrillic; duplicate image bytes under different paths) | `196` prompt / `34` exact / `5` img SHA-256 | **`0 / 0 / 0`** | Unicode-aware `_norm_prompt()` (`\w+` + `casefold()`), `dedup_key` SHA-256, and `img_sha256` bound in Union-Find |
+| Vision token count drift vs `Lfm3VlImageProcessor.smart_resize` (`factor=32`) | `2,732` drifted (>64 tok) | **`0`** (`0` tok diff) | Fixed `estimate_lfm3_vision_tokens()` to mirror `smart_resize` and subtract replaced `<|image|>` placeholders (`9,333` rows resynced) |
+
+### Final Verified `data/processed_v1/` State
+- **Total rows:** **`40,874`** (`39,456` train / `1,418` val; `28,921` text / `11,953` image_text; `0` audio)
+- **By track:** `general=35,852` (`34,752/1,100`), `openfriday_friday_mode=3,596` (`3,458/138`), `openfriday_docked=955` (`836/119`), `knowledge_delegation=471` (`410/61`)
+- **`audit_friday_tokens data/processed_v1`:** **`{'rows': 40874, 'assistant_turns': 100277, 'calls': 47711} []` (`0` errors)**
+- **Independent `deep_audit.py`:** **`0` per-row issues**, `0` duplicate IDs, `0` nulls, `0` template round-trip mismatches, `0` loss-mask span mismatches, `0` foreign template tokens, `0` train/val overlaps (group/path/SHA-256/prompt/dedup_key), `0` benchmark image SHA-256 leaks (`5,850` images), `0` 12-gram hits, `0` exact short-prompt/OpenFriday/sealed leaks
+- **Images bundle (`data/bundles/images.tar`):** `4,117` unique images (`693.0 MB`, `missing=0`, `extra=0`)
+- **`pytest -q`:** **`83 passed, 3 skipped`**
+
+### Final Shard Checksums (`data/processed_v1/dataset_report.json`)
+| Shard | Rows | Avg Tokens | SHA-256 |
+| --- | ---: | ---: | --- |
+| `val/val.parquet` | `1,418` | `2,000.1` | `9fd5fc93c59493a625b8a833cd57909be992a3f10b93eeb5a9e5435f81f9655f` |
+| `train/bucket_le_1k.parquet` | `14,506` | `608.0` | `cd848a2432d420477143b813c64e376170f2c3795c1e4583ecbab9b52169b320` |
+| `train/bucket_1k_2k.parquet` | `12,019` | `1,409.3` | `3cc230c79ce5f307ebf03d7adc38227f574a44e0af7fa7eb7054960ed2cc554d` |
+| `train/bucket_2k_4k.parquet` | `9,185` | `2,585.5` | `13d08c0f40af21430c5ee5b1d8b1a319ed7c2e6494547cf1ae789f5be235d4a1` |
+| `train/bucket_4k_8k.parquet` | `3,746` | `6,611.0` | `d5501caaddb472c33db771c3facfc057fcf08dabf7088b832befb5a0879e5684` |

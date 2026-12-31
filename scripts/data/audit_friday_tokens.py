@@ -24,6 +24,74 @@ SPECIAL = frozenset(TOKEN_IDS.values())
 MARKERS = re.compile("|".join(map(re.escape,TOKEN_IDS)))
 LEGACY_THOUGHT = re.compile(r"</?thought>", re.IGNORECASE)
 ASSISTANT = "<|im_start|>assistant\n"
+VALID_JSON_SCHEMA_TYPES = frozenset({"string", "integer", "number", "boolean", "array", "object", "null"})
+LEGACY_RETIRED_TOOLS = frozenset({
+    "check_documentation",
+    "quick_answer",
+    "create_spreadsheet",
+    "lookup_tutorial",
+    "update_spreadsheet",
+})
+
+
+def _js_type_ok(val, expected):
+    if expected is None:
+        return True
+    if isinstance(expected, list):
+        return any(_js_type_ok(val, t) for t in expected)
+    if not isinstance(expected, str):
+        return True
+    t = expected.lower()
+    if t == "null":
+        return val is None
+    if t == "boolean":
+        return isinstance(val, bool)
+    if t == "integer":
+        return isinstance(val, int) and not isinstance(val, bool)
+    if t == "number":
+        return isinstance(val, (int, float)) and not isinstance(val, bool)
+    if t == "string":
+        return isinstance(val, str)
+    if t == "array":
+        return isinstance(val, list)
+    if t == "object":
+        return isinstance(val, dict)
+    return True
+
+
+def _validate_json_schema(schema):
+    if not isinstance(schema, dict):
+        raise ValueError("invalid JSON schema")
+    if "enum" in schema:
+        ev = schema["enum"]
+        if not isinstance(ev, list) or not ev or ev == [None]:
+            raise ValueError("invalid enum schema")
+    t = schema.get("type")
+    if t is not None:
+        if isinstance(t, str):
+            if t not in VALID_JSON_SCHEMA_TYPES:
+                raise ValueError(f"invalid schema type: {t}")
+        elif isinstance(t, list):
+            if not all(isinstance(x, str) and x in VALID_JSON_SCHEMA_TYPES for x in t):
+                raise ValueError(f"invalid schema type union: {t}")
+        else:
+            raise ValueError("invalid schema type")
+    props = schema.get("properties")
+    if props is not None:
+        if not isinstance(props, dict):
+            raise ValueError("invalid schema properties")
+        for spec in props.values():
+            _validate_json_schema(spec)
+    req = schema.get("required")
+    if req is not None:
+        if not isinstance(req, list) or not all(isinstance(r, str) for r in req):
+            raise ValueError("invalid schema required")
+        if isinstance(props, dict):
+            missing = set(req) - props.keys()
+            if missing:
+                raise ValueError("required not in properties")
+    if isinstance(schema.get("items"), dict):
+        _validate_json_schema(schema["items"])
 
 
 def check_tokenizer(tokenizer):
@@ -37,6 +105,8 @@ def check_tokenizer(tokenizer):
 def check_row(row):
     """Check structural delimiters and supervised actions against the supplied schema."""
     text = row["rendered_text"]
+    if "\x00" in text:
+        raise ValueError("null byte")
     if not text.startswith("<|startoftext|><|im_start|>") or not text.rstrip().endswith("<|im_end|>"):
         raise ValueError("ChatML boundaries")
     if LEGACY_THOUGHT.search(text):
@@ -63,7 +133,30 @@ def check_row(row):
     targets = [m for m in messages if m["role"] == "assistant"]
     if not turns or len(turns) != len(targets):
         raise ValueError("assistant count")
+    # Strict turn-order invariants for full message records
+    if messages and all("content" in m for m in messages):
+        roles = [m.get("role") for m in messages]
+        for mi, role in enumerate(roles):
+            if role == "system" and mi != 0:
+                raise ValueError("system turn not first")
+            if mi > 0 and role in ("user", "assistant") and roles[mi - 1] == role:
+                raise ValueError(f"consecutive {role} turns")
+            if role == "tool":
+                j = mi - 1
+                while j >= 0 and roles[j] == "tool":
+                    j -= 1
+                if j < 0 or roles[j] != "assistant" or not messages[j].get("tool_calls"):
+                    raise ValueError("tool turn without preceding tool_call")
     tools = [s.get("function",s) for s in json.loads(row["tools_json"])]
+    seen_tools = set()
+    for s in tools:
+        tname = s["name"]
+        if tname in seen_tools:
+            raise ValueError("duplicate tool name")
+        seen_tools.add(tname)
+        if tname in LEGACY_RETIRED_TOOLS:
+            raise ValueError("retired legacy tool definition")
+        _validate_json_schema(s.get("parameters") or {})
     schemas = {s["name"]:s.get("parameters") or {} for s in tools}
     if not tools and "<tool_call>" in text.partition(ASSISTANT)[0]:
         raise ValueError("tool instructions without schemas")
@@ -95,8 +188,16 @@ def check_row(row):
             schema = schemas[name]
             if set(schema.get("required") or []) - args.keys():
                 raise ValueError("missing required argument")
-            if args.keys() - (schema.get("properties") or {}).keys():
+            props = schema.get("properties") or {}
+            if args.keys() - props.keys():
                 raise ValueError("undeclared argument")
+            for ak, av in args.items():
+                ps = props.get(ak)
+                if isinstance(ps, dict):
+                    if "type" in ps and not _js_type_ok(av, ps["type"]):
+                        raise ValueError("argument type mismatch")
+                    if isinstance(ps.get("enum"), list) and av not in ps["enum"]:
+                        raise ValueError("argument enum mismatch")
             n_calls += 1
     return len(turns), n_calls
 
@@ -112,6 +213,7 @@ def audit(folder):
     else:
         raise ValueError("Manifest missing sha256 or shards inventory")
     counts, errors = collections.Counter(), collections.Counter()
+    seen_ids = set()
     files = sorted(folder.glob("*/*.parquet"))
     if not files or {str(p.relative_to(folder)) for p in files} != set(expected_hashes):
         raise ValueError("Shard inventory mismatch")
@@ -124,6 +226,10 @@ def audit(folder):
             encodings = tokenizer.encode_batch_fast([r["rendered_text"] for r in rows], add_special_tokens=False)
             for row, encoded in zip(rows, encodings, strict=True):
                 counts["rows"] += 1
+                rid = row.get("id")
+                if rid in seen_ids:
+                    errors[row["source"], "duplicate id"] += 1
+                seen_ids.add(rid)
                 try:
                     turns, calls = check_row(row)
                     ids = encoded.ids
