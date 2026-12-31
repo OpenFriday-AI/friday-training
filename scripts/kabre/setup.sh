@@ -63,13 +63,14 @@ uv pip install --python "${VENV_DIR}/bin/python" \
   "pyarrow>=18.0.0" \
   "pyyaml>=6.0.2" \
   "Pillow>=10.0.0" \
+  "soundfile>=0.12.0" \
   "accelerate>=1.0.0" \
   "huggingface_hub>=0.28.0" \
   "pytest>=8.0"
 
 echo "=== 5. Verifying imports (login node has no GPU, CUDA check happens in Slurm) ==="
 PYTHONPATH="${PROJECT_DIR}/src" "${VENV_DIR}/bin/python" -c "
-import torch, torchvision, transformers, safetensors, pyarrow, yaml, PIL, accelerate
+import torch, torchvision, transformers, safetensors, pyarrow, yaml, PIL, soundfile, accelerate
 print('torch:', torch.__version__, '| cuda build:', torch.version.cuda)
 print('transformers:', transformers.__version__)
 import lfm3_loop

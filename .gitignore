@@ -53,3 +53,4 @@ scripts/data/*
 !scripts/data/generate_stage3_trajectories.py
 !scripts/data/generate_v4_procedural.py
 !scripts/data/build_stage3_shards.py
+!scripts/data/quarantine_loop_data.py

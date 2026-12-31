@@ -75,6 +75,17 @@ def decode_data_url_image(url: str) -> Image.Image:
     return Image.open(url).convert("RGB")
 
 
+def split_thinking(text: str) -> tuple[str, str]:
+    """Split optional <think>...</think> reasoning from final assistant content."""
+    if not text:
+        return "", ""
+    if "</think>" in text:
+        reasoning, content = text.rsplit("</think>", 1)
+        reasoning = reasoning.replace("<think>", "").strip()
+        return reasoning, content.strip()
+    return "", text
+
+
 def decode_wav_bytes(raw: bytes) -> tuple[np.ndarray, int]:
     with wave.open(io.BytesIO(raw), "rb") as wf:
         sr = wf.getframerate()
@@ -319,10 +330,11 @@ class LFM3Engine:
 
         out: list[dict[str, Any]] = []
         for r, text in zip(results, decoded):
+            reasoning, content = split_thinking(text)
             out.append(
                 {
-                    "content": text,
-                    "reasoning": "",
+                    "content": content,
+                    "reasoning": reasoning,
                     "tool_calls": [],
                     "finish_reason": r.finish_reason,
                     "truncated": r.finish_reason == "length",

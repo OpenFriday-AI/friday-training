@@ -179,18 +179,96 @@ def encode_image_b64(img_path: Path, max_side: int = 1280) -> tuple[str, int, in
     return f"data:image/jpeg;base64,{b64}", orig_w, orig_h
 
 
+def _resample_audio_1d(arr: Any, orig_sr: int, target_sr: int) -> Any:
+    """Resample 1D float32 audio array from orig_sr to target_sr without ffmpeg."""
+    if orig_sr == target_sr or len(arr) == 0:
+        return arr
+    import numpy as np
+
+    try:
+        from scipy.signal import resample_poly
+
+        g = math.gcd(int(orig_sr), int(target_sr))
+        return resample_poly(arr, int(target_sr) // g, int(orig_sr) // g).astype(np.float32, copy=False)
+    except Exception:
+        new_len = max(1, int(round(len(arr) * (float(target_sr) / float(orig_sr)))))
+        old_idx = np.linspace(0.0, 1.0, num=len(arr), endpoint=False)
+        new_idx = np.linspace(0.0, 1.0, num=new_len, endpoint=False)
+        return np.interp(new_idx, old_idx, arr).astype(np.float32)
+
+
+def _encode_pcm16_wav_bytes(arr: Any, sr: int) -> bytes:
+    """Encode 1D float32 waveform in [-1, 1] to mono PCM16 WAV bytes."""
+    import numpy as np
+    import wave
+
+    pcm = np.clip(arr, -1.0, 1.0)
+    pcm16 = (pcm * 32767.0).astype(np.int16)
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(int(sr))
+        wf.writeframes(pcm16.tobytes())
+    return buf.getvalue()
+
+
+def load_audio_array(audio_path: Path, target_sr: int = 16000) -> tuple[Any, int]:
+    """Load an audio file as mono float32 array at target_sr.
+
+    Prefers in-process decoding (`soundfile` for FLAC/OGG/WAV, stdlib `wave` for WAV)
+    so compute nodes without `ffmpeg` on PATH work out of the box. Falls back to
+    `ffmpeg` only when in-process decoders are unavailable or fail.
+    """
+    import numpy as np
+
+    decode_errors: list[str] = []
+    if audio_path.suffix.lower() == ".wav":
+        try:
+            from serve_lfm3_loop import decode_wav_bytes
+
+            arr, sr = decode_wav_bytes(audio_path.read_bytes())
+            return _resample_audio_1d(arr, sr, target_sr), target_sr
+        except Exception as exc:
+            decode_errors.append(f"wave: {exc}")
+
+    try:
+        import soundfile as sf
+
+        data, sr = sf.read(str(audio_path), dtype="float32", always_2d=False)
+        if getattr(data, "ndim", 1) > 1:
+            data = data.mean(axis=1)
+        arr = np.asarray(data, dtype=np.float32)
+        return _resample_audio_1d(arr, int(sr), target_sr), target_sr
+    except Exception as exc:
+        decode_errors.append(f"soundfile: {exc}")
+
+    try:
+        proc = subprocess.run(
+            ["ffmpeg", "-v", "error", "-i", str(audio_path), "-ar", str(target_sr), "-ac", "1", "-f", "wav", "pipe:1"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            check=True,
+            timeout=30,
+        )
+        import wave
+
+        with wave.open(io.BytesIO(proc.stdout), "rb") as wf:
+            sr = wf.getframerate()
+            frames = wf.readframes(wf.getnframes())
+        arr = np.frombuffer(frames, dtype=np.int16).astype(np.float32) / 32768.0
+        return arr, int(sr)
+    except Exception as exc:
+        decode_errors.append(f"ffmpeg: {exc}")
+        raise RuntimeError(f"Failed to decode audio '{audio_path}': {'; '.join(decode_errors)}") from exc
+
+
 def load_wav_bytes(audio_path: Path) -> bytes:
     """Read or transcode an audio file to 16 kHz mono WAV bytes."""
     if audio_path.suffix.lower() == ".wav":
         return audio_path.read_bytes()
-    proc = subprocess.run(
-        ["ffmpeg", "-v", "error", "-i", str(audio_path), "-ar", "16000", "-ac", "1", "-f", "wav", "pipe:1"],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        check=True,
-        timeout=30,
-    )
-    return proc.stdout
+    arr, sr = load_audio_array(audio_path, target_sr=16000)
+    return _encode_pcm16_wav_bytes(arr, sr)
 
 
 # =========================================================================
@@ -241,16 +319,64 @@ def extract_math_boxed(text: str) -> str:
     return normalize_math_ans(lines[-1]) if lines else ""
 
 
-def extract_mc_letter(text: str, valid_letters: str = "ABCDEFGHIJ") -> str:
+def strip_thinking(text: str) -> str:
+    """Strip any preceding <think>...</think> (or stray </think>) prefix."""
     if not text:
         return ""
-    m = re.search(rf"(?:answer\s*(?:is|:)\s*\(?([{valid_letters}])\)?|\b([{valid_letters}])\b)", text, re.IGNORECASE)
-    if m:
-        return (m.group(1) or m.group(2)).upper()
-    for ch in reversed(text):
-        if ch.upper() in valid_letters:
-            return ch.upper()
+    if "</think>" in text:
+        return text.rsplit("</think>", 1)[-1].strip()
+    return text
+
+
+def extract_mc_letter(text: str, valid_letters: str = "ABCDEFGHIJ") -> str:
+    """Extract final multiple-choice option letter without matching English 'a' or 'I'."""
+    cleaned = strip_thinking(text or "")
+    if not cleaned:
+        return ""
+    valid_esc = re.escape(valid_letters)
+    # 1. Strong explicit final-answer patterns (last match wins)
+    explicit_patterns = (
+        rf"(?:final\s+)?answer\s*(?:is|:)\s*(?:\*\*|\(|\[)?([{valid_esc}])(?:\*\*|\)|\]|\.|\b)",
+        rf"\\boxed\{{\s*([{valid_esc}])\s*\}}",
+        rf"(?:correct\s+)?option\s+(?:is\s+)?(?:\*\*|\(|\[)?([{valid_esc}])(?:\*\*|\)|\]|\.|\b)",
+    )
+    for pat in explicit_patterns:
+        matches = re.findall(pat, cleaned, re.IGNORECASE)
+        if matches:
+            return matches[-1].upper()
+    # 2. Standalone uppercase letter on its own line (bottom-up)
+    for ln in reversed(cleaned.splitlines()):
+        stripped = ln.strip(" \t.*():[]")
+        if len(stripped) == 1 and stripped in valid_letters:
+            return stripped
+    # 3. Last case-sensitive standalone uppercase option letter
+    matches = re.findall(rf"(?<![A-Za-z0-9])([{valid_esc}])(?![A-Za-z0-9])", cleaned)
+    if matches:
+        return matches[-1]
     return ""
+
+
+def score_bbh_answer(content: str, target: str) -> tuple[bool, str, str]:
+    """Score BBH response after stripping thinking prefix and avoiding substring false positives."""
+    gt = str(target).strip().lower()
+    cleaned = strip_thinking(content or "")
+    lines = [ln.strip() for ln in cleaned.splitlines() if ln.strip()]
+    last_raw = lines[-1] if lines else ""
+    last = re.sub(
+        r"^\s*(?:\*\*|\*)?(?:final\s+answer|the\s+answer\s+is|answer)\s*[:\-]?\s*",
+        "",
+        last_raw,
+        flags=re.IGNORECASE,
+    )
+    last = last.strip(" \t.*`")
+    last_low = last.lower()
+    if not gt:
+        return False, last_low, gt
+    if last_low == gt:
+        return True, last_low, gt
+    # Word-boundary match so "no" never matches inside "not" / "another" / "known"
+    ok = bool(re.search(rf"(?<![a-z0-9]){re.escape(gt)}(?![a-z0-9])", last_low))
+    return ok, last_low, gt
 
 
 def levenshtein(a: str, b: str) -> int:
@@ -322,6 +448,12 @@ def parse_xml_or_openai_tool_calls(resp: dict[str, Any]) -> list[dict[str, Any]]
     return tcs
 
 
+def _parse_coord_numbers(val: Any) -> list[float]:
+    if isinstance(val, (int, float)) and not isinstance(val, bool):
+        return [float(val)]
+    return [float(m) for m in re.findall(r"-?\d+(?:\.\d+)?", str(val or ""))]
+
+
 def parse_xy_coord(resp: dict[str, Any]) -> tuple[float, float] | None:
     for tc in parse_xml_or_openai_tool_calls(resp):
         args = tc.get("arguments") or {}
@@ -330,7 +462,20 @@ def parse_xy_coord(resp: dict[str, Any]) -> tuple[float, float] | None:
                 return float(args["x"]), float(args["y"])
             except Exception:
                 pass
-    text = resp.get("content") or ""
+        # Recover malformed grounding tool-call args where model stuffed "x, y" or
+        # a 4-number bbox "x1, y1, x2, y2]" into <parameter=x>.
+        if "x" in args:
+            x_nums = _parse_coord_numbers(args.get("x"))
+            if len(x_nums) >= 4:
+                x1, y1, x2, y2 = x_nums[:4]
+                return (x1 + x2) / 2.0, (y1 + y2) / 2.0
+            if len(x_nums) >= 2:
+                return x_nums[0], x_nums[1]
+            if len(x_nums) == 1 and "y" in args:
+                y_nums = _parse_coord_numbers(args.get("y"))
+                if y_nums:
+                    return x_nums[0], y_nums[0]
+    text = strip_thinking(resp.get("content") or "")
     m = XY_PARAM_RE.search(text)
     if m:
         return float(m.group(1)), float(m.group(2))
@@ -444,12 +589,33 @@ def load_done_ids(out_jsonl: Path) -> dict[str, dict[str, Any]]:
     return done
 
 
-def summarize_records(name: str, metric_name: str, records: list[dict[str, Any]]) -> dict[str, Any]:
+def count_unresolved_errors(out_jsonl: Path, done_ids: dict[str, dict[str, Any]]) -> int:
+    """Count sample IDs in out_jsonl that have error records and no succeeding record."""
+    if not out_jsonl.exists():
+        return 0
+    err_ids: set[str] = set()
+    for line in out_jsonl.open(encoding="utf-8"):
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            rec = json.loads(line)
+        except Exception:
+            continue
+        if rec.get("error"):
+            rid = str(rec.get("id", ""))
+            if rid not in done_ids:
+                err_ids.add(rid)
+    return len(err_ids)
+
+
+def summarize_records(name: str, metric_name: str, records: list[dict[str, Any]], errors: int = 0) -> dict[str, Any]:
     if not records:
         return {
             "name": name,
             "metric": metric_name,
             "n": 0,
+            "errors": int(errors),
             "score": 0.0,
             "median_tokens": 0.0,
             "truncation_rate": 0.0,
@@ -466,6 +632,7 @@ def summarize_records(name: str, metric_name: str, records: list[dict[str, Any]]
         "name": name,
         "metric": metric_name,
         "n": len(records),
+        "errors": int(errors),
         "score": round(sum(scores) / len(scores), 4),
         "median_tokens": round(statistics.median(toks), 1) if toks else 0.0,
         "truncation_rate": round(truncs / len(records), 4),
@@ -584,11 +751,18 @@ def run_benchmark_loop(
         print(f"[FATAL] Stopping cleanly on API error during {name}: {fatal_err}", file=sys.stderr)
         raise fatal_err
 
-    summary = summarize_records(name, metric_name, list(done.values()))
+    err_count = count_unresolved_errors(out_jsonl, done)
+    summary = summarize_records(name, metric_name, list(done.values()), errors=err_count)
+    err_tag = f" | ERRORS={err_count}" if err_count else ""
     print(
-        f"[DONE] {name}: n={summary['n']} | {metric_name}={summary['score']:.4f} "
+        f"[DONE] {name}: n={summary['n']} | {metric_name}={summary['score']:.4f}{err_tag} "
         f"| avg_lat={summary['avg_latency_sec']}s | in/out={summary['total_prompt_tokens']}/{summary['total_completion_tokens']}"
     )
+    if err_count:
+        print(
+            f"[WARN] {name} had {err_count} unresolved sample error(s) — score is NOT valid until resolved (see {out_jsonl}).",
+            file=sys.stderr,
+        )
     return summary
 
 
@@ -740,11 +914,18 @@ def run_benchmark_batched(
                     f"| {rate:.2f} it/s ({tok_s:.0f} tok/s) | eta={eta_s:.0f}s ({elapsed:.1f}s)"
                 )
 
-    summary = summarize_records(name, metric_name, list(done.values()))
+    err_count = count_unresolved_errors(out_jsonl, done)
+    summary = summarize_records(name, metric_name, list(done.values()), errors=err_count)
+    err_tag = f" | ERRORS={err_count}" if err_count else ""
     print(
-        f"[DONE] {name}: n={summary['n']} | {metric_name}={summary['score']:.4f} "
+        f"[DONE] {name}: n={summary['n']} | {metric_name}={summary['score']:.4f}{err_tag} "
         f"| avg_lat={summary['avg_latency_sec']}s | in/out={summary['total_prompt_tokens']}/{summary['total_completion_tokens']}"
     )
+    if err_count:
+        print(
+            f"[WARN] {name} had {err_count} unresolved sample error(s) — score is NOT valid until resolved (see {out_jsonl}).",
+            file=sys.stderr,
+        )
     return summary
 
 
@@ -786,12 +967,10 @@ def build_benchmark_specs(
         return {"type": "image_url", "image_url": {"url": b64}}
 
     def make_audio_part(audio_path: Path) -> dict[str, Any]:
-        wav_bytes = load_wav_bytes(audio_path)
         if direct_mode:
-            from serve_lfm3_loop import decode_wav_bytes
-
-            arr, sr = decode_wav_bytes(wav_bytes)
+            arr, sr = load_audio_array(audio_path, target_sr=16000)
             return {"type": "audio", "audio": arr, "sampling_rate": sr}
+        wav_bytes = load_wav_bytes(audio_path)
         b64 = base64.b64encode(wav_bytes).decode("ascii")
         return {"type": "input_audio", "input_audio": {"data": b64, "format": "wav"}}
 
@@ -891,11 +1070,8 @@ def build_benchmark_specs(
         return msgs, None, 512
 
     def score_bbh(iid: str, row: dict[str, Any], res: dict[str, Any]) -> dict[str, Any]:
-        gt = str(row["target"]).strip().lower()
-        lines = [ln.strip().lower() for ln in res["content"].splitlines() if ln.strip()]
-        last = lines[-1] if lines else ""
-        ok = gt == last or gt in last
-        return {"id": iid, "score": 1.0 if ok else 0.0, "correct": ok, "pred": last, "gt": gt, **res}
+        ok, pred, gt = score_bbh_answer(res["content"], row["target"])
+        return {"id": iid, "score": 1.0 if ok else 0.0, "correct": ok, "pred": pred, "gt": gt, **res}
 
     def sanitize_schema(obj: Any) -> Any:
         type_map = {
@@ -1250,9 +1426,11 @@ def _print_scoreboard(all_summaries: dict[str, Any], baseline: dict[str, Any], s
         if bname in baseline:
             diff = float(s["score"]) - float(baseline[bname]["score"])
             delta_str = f" | delta={diff:+.4f}"
+        errs = int(s.get("errors") or 0)
+        err_str = f" | ERRORS={errs}" if errs else ""
         print(
             f"  {bname:20s} | n={s['n']:5d} | {s['metric']:18s}={s['score']:.4f}{delta_str} "
-            f"| med_tok={s['median_tokens']:6.1f} | trunc={s['truncation_rate']:.3f}"
+            f"| med_tok={s['median_tokens']:6.1f} | trunc={s['truncation_rate']:.3f}{err_str}"
         )
     if total_in or total_out:
         print(f"Total tokens tracked: prompt={total_in:,} | completion={total_out:,}")

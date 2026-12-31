@@ -370,6 +370,11 @@ def run_training(cfg: Dict[str, Any], resume: bool = False) -> Path:
     save_every = int(tr_cfg.get("save_every", 250))
     max_grad_norm = float(tr_cfg.get("max_grad_norm", 1.0))
     max_val_batches = tr_cfg.get("max_val_batches")
+    abort_on_gate_collapse = bool(tr_cfg.get("abort_on_gate_collapse", False))
+    gate_collapse_threshold = float(tr_cfg.get("gate_collapse_threshold", 0.05))
+    gate_collapse_patience = max(1, int(tr_cfg.get("gate_collapse_patience", 5)))
+    gate_collapse_min_step = int(tr_cfg.get("gate_collapse_min_step", 250))
+    gate_collapse_streak = 0
 
     metrics_path = out_dir / "metrics.jsonl"
 
@@ -381,7 +386,7 @@ def run_training(cfg: Dict[str, Any], resume: bool = False) -> Path:
     t_step = time.perf_counter()
 
     def _finish_optimizer_step(cur_epoch: int, cur_batch_idx: int, depth_t: int) -> None:
-        nonlocal global_step, best_val_nll, accum_loss, accum_tokens, micro_in_step, t_step
+        nonlocal global_step, best_val_nll, accum_loss, accum_tokens, micro_in_step, t_step, gate_collapse_streak
         grad_norm = float(
             torch.nn.utils.clip_grad_norm_(
                 [p for p in model.parameters() if p.requires_grad],
@@ -418,6 +423,51 @@ def run_training(cfg: Dict[str, Any], resume: bool = False) -> Path:
                 f"lr={rec['train/lr']:.2e} | T={depth_t} | {tok_s:.0f} tok/s",
                 flush=True,
             )
+
+            # Optional gate-collapse kill-switch (prevents wasting L40S hours on no-op gates)
+            if (
+                abort_on_gate_collapse
+                and global_step >= gate_collapse_min_step
+                and wrapper.last_telemetry is not None
+                and wrapper.last_telemetry.gate_means
+            ):
+                min_gate = min(wrapper.last_telemetry.gate_means)
+                if min_gate < gate_collapse_threshold:
+                    gate_collapse_streak += 1
+                    print(
+                        f"[WARN] Gate collapse check {gate_collapse_streak}/{gate_collapse_patience}: "
+                        f"min_gate={min_gate:.4f} < {gate_collapse_threshold} at step {global_step} (T={depth_t})",
+                        flush=True,
+                    )
+                    if gate_collapse_streak >= gate_collapse_patience:
+                        abort_rec = {
+                            "step": global_step,
+                            "event": "gate_collapse_abort",
+                            "min_gate": round(min_gate, 6),
+                            "threshold": gate_collapse_threshold,
+                            "streak": gate_collapse_streak,
+                            "depth": depth_t,
+                        }
+                        with metrics_path.open("a", encoding="utf-8") as fh:
+                            fh.write(json.dumps(abort_rec) + "\n")
+                        _save_atomic_checkpoint(
+                            latest_ckpt,
+                            wrapper,
+                            optimizer,
+                            scheduler,
+                            global_step,
+                            cur_epoch,
+                            best_val_nll,
+                            batch_offset=cur_batch_idx + 1,
+                            depth_rng_state=depth_rng.getstate(),
+                            full_model=model,
+                        )
+                        raise RuntimeError(
+                            f"Aborting run due to persistent gate collapse: min_gate={min_gate:.4f} "
+                            f"< {gate_collapse_threshold} for {gate_collapse_streak} logged steps."
+                        )
+                else:
+                    gate_collapse_streak = 0
 
         accum_loss = 0.0
         accum_tokens = 0

@@ -1,0 +1,56 @@
+# RQ3 Control (v2 clean data): Parameter-matched T=1 Standard LoRA (no recurrence)
+# 1x rank=32 active on pass 0 matches the trainable LoRA parameter count of 2x rank=16
+# in v2_loop_lora_gated.yaml (max_loops=3, 2 refinement passes).
+seed: 42
+model_path: models/LFM3-Omni-2B
+output_dir: runs/v2_control_t1_lora_r32_adamw
+dtype: bfloat16
+gradient_checkpointing: true
+text_only: false
+
+loop:
+  loop_start: 7
+  loop_end: 15
+  default_loops: 1
+  max_loops: 1
+  bridge_type: ungated
+  use_lora: true
+  lora_mode: all_passes
+  lora_rank: 32
+  lora_alpha: 64.0
+  lora_dropout: 0.05
+  freeze_base: true
+
+data:
+  train_shards:
+    - data/processed_v2/train/bucket_le_1k.parquet
+    - data/processed_v2/train/bucket_1k_2k.parquet
+    - data/processed_v2/train/bucket_2k_4k.parquet
+    - data/processed_v2/train/bucket_4k_8k.parquet
+  val_shards:
+    - data/processed_v2/val/val.parquet
+  max_length: 8192
+  max_val_samples: 256
+  num_workers: 4
+  bucket_batch_sizes:
+    le_1k: 4
+    1k_2k: 2
+    2k_4k: 1
+    4k_8k: 1
+
+optimizer:
+  name: adamw
+  lr: 2.0e-4
+  weight_decay: 0.01
+
+training:
+  epochs: 2
+  grad_accum_steps: 8
+  warmup_steps: 100
+  min_lr_ratio: 0.1
+  max_grad_norm: 1.0
+  train_depths: [1]
+  eval_depths: [1]
+  log_every: 10
+  eval_every: 250
+  save_every: 250

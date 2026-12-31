@@ -16,7 +16,7 @@
 # active-row cache compaction, and /dev/shm RAM-disk staging.
 #
 # Usage (pass env vars BEFORE sbatch so Slurm --export doesn't split on commas):
-#   # 1. Single-node full T=1,2,3 sweep (loads model once, sweeps all 3 depths sequentially):
+#   # 1. Single-node full T=1,2,3 sweep (~1h46m on 1 L40S, fits nukwa-l40s 4h or nukwa 24h):
 #   ADAPTER=runs/train_0lora_glm_damp_adamw/best_adapter LOOP_STEPS_LIST="1,2,3" RUN_NAME=0lora_glm_damp \
 #     sbatch scripts/kabre/slurm/eval.slurm
 #
@@ -39,6 +39,11 @@ export STAGE_MODEL_IN_SHM=1
 
 PROJECT_DIR="${WORK_BASE:-/work/${USER}}/friday-loop-train"
 source "${PROJECT_DIR}/scripts/kabre/slurm/_common.sh"
+
+# Optional fallback if soundfile is not installed (FLAC decoding prefers soundfile in-process)
+if command -v module >/dev/null 2>&1; then
+  module load ffmpeg 2>/dev/null || true
+fi
 
 ADAPTER_REL="${ADAPTER:-}"
 LOOP_STEPS="${LOOP_STEPS:-1}"

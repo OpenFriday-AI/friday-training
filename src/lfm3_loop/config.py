@@ -6,6 +6,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Literal, Optional, Tuple
 
 BridgeType = Literal["gated", "glm_damp", "open_channel", "loop_res", "ungated"]
+LoraMode = Literal["per_pass", "shared_loop", "all_passes"]
 KvMode = Literal["full", "hybrid_sliding"]
 LoopCDMode = Literal["none", "hidden", "logits"]
 
@@ -46,8 +47,12 @@ class LoopConfig:
     # LoopRes sliding window size W over previous loop iterates (W=1 or W=2)
     loop_res_window: int = 2
 
-    # Optional per-pass LoRA (False by default -> 0-LoRA pure recurrence!)
+    # Optional LoRA (False by default -> 0-LoRA pure recurrence!)
+    #   - "per_pass":    separate (A_t, B_t) per refinement pass t >= 1 (T=1 bit-exact frozen base)
+    #   - "shared_loop": one shared (A, B) reused across all refinement passes t >= 1 (T=1 bit-exact)
+    #   - "all_passes":  one shared (A, B) active on pass t = 0 too (parameter-matched T=1 LoRA control)
     use_lora: bool = False
+    lora_mode: LoraMode = "per_pass"
     lora_rank: int = 16
     lora_alpha: float = 32.0
     lora_dropout: float = 0.0
@@ -75,6 +80,8 @@ class LoopConfig:
             )
         if self.bridge_type not in ("gated", "glm_damp", "open_channel", "loop_res", "ungated"):
             raise ValueError(f"Unsupported bridge_type: {self.bridge_type}")
+        if self.lora_mode not in ("per_pass", "shared_loop", "all_passes"):
+            raise ValueError(f"Unsupported lora_mode: {self.lora_mode}")
         if self.loop_res_window < 1:
             raise ValueError(f"loop_res_window must be >= 1, got {self.loop_res_window}")
 

@@ -368,11 +368,11 @@ def build_loop_bridge(hidden_size: int, loop_cfg: LoopConfig, norm_eps: float = 
 # ---------------------------------------------------------------------------
 
 class PerPassLoRALinear(nn.Module):
-    """Wraps a frozen nn.Linear with separate low-rank (A_t, B_t) adapters for pass t >= 1.
+    """Wraps a frozen nn.Linear with low-rank (A, B) adapters controlled by `lora_mode`.
 
-    When `active_pass == 0` (i.e. T=1 or the first pass of T>1), executes ONLY the
-    frozen base linear layer — guaranteeing bit-for-bit T=1 parity and preventing
-    1-pass LoRA shortcutting.
+    - `per_pass` (default): separate (A_t, B_t) for pass t >= 1; T=1 is bit-exact base.
+    - `shared_loop`: one shared (A, B) reused across all pass t >= 1; T=1 is bit-exact base.
+    - `all_passes`: one shared (A, B) active on pass t = 0 as well (T=1 standard LoRA control).
     """
 
     def __init__(
@@ -382,11 +382,13 @@ class PerPassLoRALinear(nn.Module):
         rank: int = 16,
         alpha: float = 32.0,
         dropout: float = 0.0,
+        lora_mode: str = "per_pass",
     ) -> None:
         super().__init__()
         self.base = base_linear
         self.rank = rank
         self.scaling = alpha / float(rank)
+        self.lora_mode = lora_mode
         self.dropout = nn.Dropout(dropout) if dropout > 0.0 else nn.Identity()
         self.active_pass: int = 0
 
@@ -395,9 +397,10 @@ class PerPassLoRALinear(nn.Module):
         dtype = base_linear.weight.dtype
         device = base_linear.weight.device
 
+        n_adapters = 1 if lora_mode in ("shared_loop", "all_passes") else max(1, num_extra_passes)
         self.lora_A = nn.ParameterList()
         self.lora_B = nn.ParameterList()
-        for _ in range(max(1, num_extra_passes)):
+        for _ in range(n_adapters):
             a = nn.Parameter(torch.empty(rank, in_f, device=device, dtype=dtype))
             b = nn.Parameter(torch.zeros(out_f, rank, device=device, dtype=dtype))
             nn.init.kaiming_uniform_(a, a=math.sqrt(5))
@@ -406,9 +409,14 @@ class PerPassLoRALinear(nn.Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         out = self.base(x)
-        if self.active_pass <= 0:
+        if self.lora_mode == "all_passes":
+            idx = 0
+        elif self.active_pass <= 0:
             return out
-        idx = min(self.active_pass - 1, len(self.lora_A) - 1)
+        elif self.lora_mode == "shared_loop":
+            idx = 0
+        else:
+            idx = min(self.active_pass - 1, len(self.lora_A) - 1)
         a = self.lora_A[idx].to(dtype=x.dtype)
         b = self.lora_B[idx].to(dtype=x.dtype)
         lora_out = F.linear(F.linear(self.dropout(x), a), b) * self.scaling
@@ -424,7 +432,7 @@ class PerPassLoRAManager(nn.Module):
         if not loop_cfg.use_lora:
             return
 
-        num_extra = max(1, loop_cfg.max_loops - 1)
+        num_extra = 1 if loop_cfg.lora_mode in ("shared_loop", "all_passes") else max(1, loop_cfg.max_loops - 1)
         targets = set(loop_cfg.lora_targets)
         for layer_idx in range(loop_cfg.loop_start, loop_cfg.loop_end):
             layer = layers[layer_idx]
@@ -437,6 +445,7 @@ class PerPassLoRAManager(nn.Module):
                             rank=loop_cfg.lora_rank,
                             alpha=loop_cfg.lora_alpha,
                             dropout=loop_cfg.lora_dropout,
+                            lora_mode=loop_cfg.lora_mode,
                         )
                         setattr(parent_mod, child_name, wrapper)
                         self.wrapped.append(wrapper)

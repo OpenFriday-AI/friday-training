@@ -76,6 +76,14 @@ push_data() {
   fi
 }
 
+push_data_v2() {
+  echo "=== Syncing data/processed_v2 -> ${KABRE_HOST}:${REMOTE_DATA}/data/ ==="
+  ensure_remote_dirs
+  rsync -avP -e "${RSYNC_SSH}" \
+    "${LOCAL_ROOT}/data/processed_v2" \
+    "${KABRE_HOST}:${REMOTE_DATA}/data/"
+}
+
 push_benchmarks() {
   echo "=== Syncing data/benchmarks (~7.0 GB) -> ${KABRE_HOST}:${REMOTE_DATA}/data/benchmarks/ ==="
   ensure_remote_dirs
@@ -129,6 +137,7 @@ pull_evals() {
 case "${cmd}" in
   push-code)       push_code ;;
   push-data)       push_data ;;
+  push-data-v2)    push_data_v2 ;;
   push-benchmarks) push_benchmarks ;;
   push-model)      push_model ;;
   push-runs)       push_runs ;;
@@ -142,6 +151,7 @@ Usage: bash scripts/kabre/sync.sh <command>
 Commands:
   push-code             Sync src/, configs/, scripts/, evals/, tests/ to ${REMOTE_WORK}
   push-data             Sync data/processed/ + images.tar to ${REMOTE_DATA}
+  push-data-v2          Sync quarantined clean data/processed_v2/ to ${REMOTE_DATA}/data/
   push-benchmarks       Sync data/benchmarks/ (~7.0 GB) to ${REMOTE_DATA}/data/benchmarks/
   push-model            Sync models/LFM3-Omni-2B/ (~4.2 GB) to ${REMOTE_DATA}/models/
   push-runs             Sync local trained adapters (runs/) to ${REMOTE_WORK}/runs/
