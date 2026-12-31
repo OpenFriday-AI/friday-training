@@ -27,17 +27,18 @@ from scripts.data.build_stage3_shards import build_stage3_shards  # noqa: E402
 from scripts.data.generate_stage3_trajectories import (  # noqa: E402
     generate_dry_run_trajectories,
 )
-from scripts.data.v3_harness_contract import (  # noqa: E402
-    FRIDAY_V3_SYSTEM_PROMPT,
-    verify_frozen_core24_alignment,
+from scripts.data.v4_friday_mode_contract import (  # noqa: E402
+    load_openfriday_symbols,
+    verify_v4_contract_alignment,
 )
+
+FRIDAY_V3_SYSTEM_PROMPT = load_openfriday_symbols()["DOCKED_MODE_SYSTEM_PROMPT"]
 
 
 def test_frozen_v3_core24_and_knowledge_tools_alignment() -> None:
-    info = verify_frozen_core24_alignment()
-    assert info["core_count"] == 24
-    assert info["knowledge_count"] == 4
-    assert info["total_loaded"] >= 28
+    info = verify_v4_contract_alignment()
+    assert info["docked_core_count"] == 24
+    assert info["docked_total_with_knowledge"] >= 28
 
 
 def test_stage3_generation_decontamination_and_token_audit(tmp_path: Path) -> None:
@@ -55,7 +56,7 @@ def test_stage3_generation_decontamination_and_token_audit(tmp_path: Path) -> No
         "pillar": 1,
         "tools": [],
         "messages": [
-            {"role": "system", "content": FRIDAY_V3_SYSTEM_PROMPT},
+            {"role": "system", "content": "You are Friday, a helpful local assistant."},
             {"role": "user", "content": sealed_prompt},
             {"role": "assistant", "thinking": "", "content": "Leaked answer."},
         ],

@@ -51,7 +51,7 @@ if str(ROOT) not in sys.path:
 from scripts.data.docked_plan import PLAN_CATEGORY  # noqa: E402
 from scripts.data.planner_records import planner_record  # noqa: E402
 from scripts.data.prepare_dataset import estimate_lfm3_vision_tokens  # noqa: E402
-from scripts.data.v3_harness_contract import SAMPLE_MCP_TOOLS  # noqa: E402
+from scripts.data.v4_friday_mode_contract import SAMPLE_MCP_TOOLS  # noqa: E402
 from scripts.data.v4_friday_mode_contract import (  # noqa: E402
     build_v4_friday_mode_messages,
     load_v4_docked_mode_system_prompt,
@@ -991,9 +991,9 @@ def generate_track1_docked(
                 system_prompt=sys_prompt,
                 tools=all_docked_tools,
                 messages=[
-                    {"role": "user", "content": "Drag from the current cursor position to (760, 420)."},
-                    _asst_call("drag", {"to_x": 760, "to_y": 420, "button": "left"}, "Drag to the normalized target coordinates."),
-                    {"role": "tool", "content": json.dumps({"success": True, "to_x": 760, "to_y": 420})},
+                    {"role": "user", "content": "Drag from (320, 420) to (760, 420)."},
+                    _asst_call("drag", {"from_x": 320, "from_y": 420, "to_x": 760, "to_y": 420, "button": "left"}, "Drag from start to target normalized coordinates."),
+                    {"role": "tool", "content": json.dumps({"success": True, "from_x": 320, "from_y": 420, "to_x": 760, "to_y": 420})},
                     {"role": "assistant", "thinking": "", "content": "Dragged to (760, 420)."},
                 ],
             ))
@@ -1149,7 +1149,18 @@ def generate_track2_real_gui_v4(
         built = build_v4_friday_mode_messages(
             text=prompt,
             frame={"app_name": app, "frame_id": f"hl-{cand['id'][-6:]}", "dimensions": (1920, 1080)},
-            assistant_tool_calls=[{"name": "highlight", "arguments": {"x": cand["args"]["x"], "y": cand["args"]["y"], "label": label}}],
+            assistant_tool_calls=[
+                {
+                    "name": "draw_overlay",
+                    "arguments": {
+                        "primitives": [
+                            {"type": "circle", "x": cand["args"]["x"], "y": cand["args"]["y"], "r": 25},
+                            {"type": "text", "x": cand["args"]["x"], "y": cand["args"]["y"], "text": label},
+                        ],
+                        "ttl_ms": 3000,
+                    },
+                }
+            ],
             has_image=True,
             has_prev_image=False,
         )

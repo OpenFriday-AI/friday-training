@@ -49,6 +49,47 @@ BLIND_COORD_TOOLS: frozenset[str] = frozenset({"click", "drag"})
 COORD_PARAM_KEYS: tuple[str, ...] = ("x", "y", "to_x", "to_y")
 ALLOWED_MODES: tuple[str, ...] = ("friday_mode", "docked")
 
+SAMPLE_MCP_TOOLS: list[dict[str, Any]] = [
+    {
+        "name": "mcp__github__list_issues",
+        "description": "List open or closed issues in a GitHub repository via MCP.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "repo": {"type": "string", "description": "Repository in owner/name format"},
+                "state": {"type": "string", "description": "open | closed | all"},
+                "limit": {"type": "integer", "description": "Maximum issues to return"},
+            },
+            "required": ["repo"],
+        },
+    },
+    {
+        "name": "mcp__calendar__create_event",
+        "description": "Create a calendar event via MCP (requires user confirmation for external invites).",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "title": {"type": "string", "description": "Event title"},
+                "start_iso": {"type": "string", "description": "ISO-8601 start timestamp"},
+                "duration_min": {"type": "integer", "description": "Duration in minutes"},
+            },
+            "required": ["title", "start_iso"],
+        },
+    },
+    {
+        "name": "mcp__slack__post_message",
+        "description": "Post a message to a Slack channel via MCP (external side effect; requires approval).",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "channel": {"type": "string", "description": "Channel name or ID"},
+                "text": {"type": "string", "description": "Message text"},
+            },
+            "required": ["channel", "text"],
+        },
+    },
+]
+
 
 def _ensure_openfriday_on_path() -> Path:
     of_dir = resolve_openfriday_dir(ROOT)
@@ -137,8 +178,10 @@ def load_v4_docked_mode_tool_schemas(
     *,
     include_knowledge: bool = True,
     include_gui: bool = True,
+    include_mcp_samples: bool = False,
+    subset: set[str] | None = None,
 ) -> list[dict[str, Any]]:
-    """Return sorted Docked Mode Core-24 (+ Knowledge Delegation) schemas."""
+    """Return sorted Docked Mode Core-24 (+ Knowledge Delegation / sample MCP) schemas."""
     sym = load_openfriday_symbols()
     reg = sym["ToolRegistry"](profile="core")
     if include_knowledge:
@@ -148,7 +191,16 @@ def load_v4_docked_mode_tool_schemas(
         finally:
             mem.close()
     names = reg.list_names(include_gui=include_gui)
-    return reg.get_schemas(names)
+    schemas = reg.get_schemas(names)
+    if include_mcp_samples:
+        seen = {s["name"] for s in schemas}
+        for mcp_tool in SAMPLE_MCP_TOOLS:
+            if mcp_tool["name"] not in seen:
+                schemas.append(mcp_tool)
+                seen.add(mcp_tool["name"])
+    if subset is not None:
+        schemas = [s for s in schemas if s["name"] in subset]
+    return sorted(schemas, key=lambda s: s["name"])
 
 
 def load_v4_docked_mode_system_prompt(
@@ -392,7 +444,7 @@ def verify_v4_contract_alignment() -> dict[str, Any]:
     fm_grammar = load_v4_friday_mode_grammar()
     docked_tools = load_v4_docked_mode_tool_schemas(include_knowledge=True, include_gui=True)
 
-    assert len(fm_tools) == 7, f"Expected 7 Friday Mode tools, got {len(fm_tools)}"
+    assert len(fm_tools) == 11, f"Expected 11 Friday Mode v5 tools, got {len(fm_tools)}"
     assert fm_names == sorted(sym["FRIDAY_MODE_TOOL_NAMES"]), "Friday Mode tools must stay sorted"
     assert "root ::= (tool-batch | plain-text)" in fm_grammar, "Expected tool-batch grammar"
     assert "thought-prefix" not in fm_grammar, "Friday Mode grammar must forbid <think>"

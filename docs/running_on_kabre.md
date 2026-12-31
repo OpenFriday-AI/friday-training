@@ -2,7 +2,7 @@
 
 > **Cluster:** Kabré (CeNAT, Costa Rica) — 7× L40S (`nukwa-04..10`, 48 GB VRAM, 20 cores, 256 GB RAM).  
 > Always exclude V100 nodes (`nukwa-00..03`, 32 GB RAM).  
-> For the backup cloud runner, see [running_on_modal.md](running_on_modal.md).
+> **Backup Cloud Runner (Modal):** Use `.venv/bin/modal run --detach scripts/modal/modal_train.py --config <yaml> --gpu l40s` (first run `modal volume create friday-v1-data friday-v1-runs`, `modal volume put`, and `modal run scripts/modal/modal_train.py::prepare_volume`).
 
 ## Storage & Quotas
 - `/home/$USER` — 10 GB quota (**keep clean**).
@@ -35,9 +35,9 @@ If you already synced earlier (before the `2026-12-31` cleanup), run `bash scrip
 bash scripts/kabre/sync.sh push-code
 bash scripts/kabre/sync.sh push-data
 
-# 2. (Optional, once on Kabré login node) Remove old remote data/processed_v2 / data/processed_friday_v3 if present
-#    and make sure soundfile>=0.12.0 is installed:
-cd /work/$USER/friday-loop-train && bash scripts/kabre/setup.sh
+# 2. (Once on Kabré login node) Ensure dependencies (including soundfile>=0.12.0 for librispeech_clean)
+#    and verify.py pass before submitting jobs:
+cd /work/$USER/friday-loop-train && bash scripts/kabre/setup.sh && .venv/bin/python scripts/verify.py all
 
 # 3. Smoke test (50 steps on nukwa-l40s, fast check before committing 48h nodes)
 sbatch scripts/kabre/slurm/smoke.slurm

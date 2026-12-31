@@ -1,0 +1,38 @@
+# Stage 2 Full-LM SFT on Frozen v5 Unified Skydive Contract (`data/processed_v2/`)
+run_name: stage2_full_sft_v5_skydive
+model_path: models/LFM3-Omni-2B
+contract_version: v5.0.0
+
+training:
+  mode: full_lm_sft
+  freeze_vision_encoder: true
+  freeze_audio_encoder: true
+  freeze_audio_decoder: true
+  verify_frozen_sha256: true
+  loop_depth: 1
+  learning_rate: 1.5e-5
+  weight_decay: 0.01
+  warmup_ratio: 0.05
+  max_seq_len: 8192
+  precision: bf16
+  gradient_checkpointing: true
+
+data:
+  train_shards:
+    - data/processed_v1/train/*.parquet
+    - data/processed_v2/train/*.jsonl
+  val_shards:
+    - data/processed_v1/val/val.parquet
+    - data/processed_v2/val/val.jsonl
+  track_weights:
+    openfriday_friday_mode: 2.5
+    openfriday_docked: 2.0
+    knowledge_delegation: 2.0
+    general: 0.5
+
+gates:
+  librispeech_clean_min: 0.955
+  screenspot_pro_min: 0.45
+  osworld_g_min: 0.60
+  interrupted_pivot_min: 0.90
+  draw_overlay_valid_min: 0.99

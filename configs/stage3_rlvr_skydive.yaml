@@ -1,0 +1,29 @@
+# Stage 3 Verifiable RL (GRPO / MGPO) — Dense UI Grounding + Sandboxed Reactive Control
+run_name: stage3_rlvr_skydive_v5
+init_checkpoint: runs/stage2_full_sft_v5_skydive/best_checkpoint
+contract_version: v5.0.0
+
+rlvr:
+  algorithm: mgpo
+  group_size: 8
+  kl_beta: 0.02
+  max_response_tokens: 384
+  environments:
+    - name: dense_ui_grounding
+      reward: point_in_bbox_and_iou
+      foveation_bonus: 0.15
+      target_benchmarks: [screenspot_pro, osworld_g]
+    - name: reactive_sandbox
+      docker_context: ../OpenFriday/docker
+      reward: task_outcome_and_latency
+      latency_budget_ms: 400
+    - name: cross_app_orchestration
+      reward: verified_artifact_and_mcp_compliance
+
+gates:
+  librispeech_clean_min: 0.955
+  screenspot_pro_min: 0.45
+  osworld_g_min: 0.60
+  interrupted_pivot_min: 0.90
+  draw_overlay_valid_min: 0.99
+  warm_tick_p50_ms_max: 400.0

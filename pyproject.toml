@@ -1,0 +1,28 @@
+[project]
+name = "friday-loop-train"
+version = "0.2.0"
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 127
+exclude = [".venv", "models", "data", "runs", "eval_runs", "rust_dataprep/target"]
+
+[tool.ruff.lint]
+select = ["E9", "F63", "F7", "F82"]
+
+[tool.pyright]
+pythonVersion = "3.10"
+extraPaths = [".", "../OpenFriday"]
+include = [
+    "scripts/data/v5_contract.py",
+    "scripts/lint_guardrails.py",
+    "scripts/verify.py",
+]
+typeCheckingMode = "basic"
+reportMissingImports = "warning"
+reportMissingTypeStubs = "none"

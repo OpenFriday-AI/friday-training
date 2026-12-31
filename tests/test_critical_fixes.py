@@ -61,7 +61,17 @@ def test_stage3_bucket_full_32k_and_dataset_loader_compat(tmp_path: Path) -> Non
     for rec in p4:
         assert rec["mode"] == "friday_mode"
         assert {t["name"] for t in rec["tools"]} == {
-            "click", "drag", "highlight", "press_key", "scroll", "type_text", "wait"
+            "click",
+            "delegate_docked",
+            "drag",
+            "draw_overlay",
+            "inspect_region",
+            "key_hold",
+            "move_mouse",
+            "press_key",
+            "scroll",
+            "type_text",
+            "wait",
         }
         for m in rec["messages"]:
             if m["role"] == "assistant":

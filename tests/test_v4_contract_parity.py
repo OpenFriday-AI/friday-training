@@ -39,7 +39,7 @@ from scripts.data.v4_friday_mode_contract import (  # noqa: E402
 def test_v4_contract_alignment_and_fingerprint_stability() -> None:
     info = verify_v4_contract_alignment()
     assert info["contract_version"] == CONTRACT_VERSION
-    assert info["friday_mode_tool_count"] == 7
+    assert info["friday_mode_tool_count"] == 11
     assert info["docked_core_count"] == 24
     assert info["docked_total_with_knowledge"] >= 28
     assert info["max_actions_per_tick"] == 3
@@ -208,6 +208,6 @@ def test_v4_friday_mode_renders_through_real_lfm3_template_and_passes_audit() ->
     docked_sys = load_v4_docked_mode_system_prompt(include_knowledge=True, include_gui=True)
     assert docked_sys.count("<tools>") == 1
     assert "DOCKED" not in docked_sys or "Docked Mode" in docked_sys
-    assert len(load_v4_friday_mode_tool_schemas()) == 7
+    assert len(load_v4_friday_mode_tool_schemas()) == 11
     assert load_v4_friday_mode_system_prompt() == built["system_prompt"]
     assert "tool-batch" in load_v4_friday_mode_grammar()

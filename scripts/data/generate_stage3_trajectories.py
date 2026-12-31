@@ -38,11 +38,33 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from scripts.data.v3_harness_contract import (  # noqa: E402
-    FRIDAY_V3_SPOKEN_SYSTEM_PROMPT,
-    FRIDAY_V3_SYSTEM_PROMPT,
-    load_frozen_v3_tool_schemas,
+from scripts.data.v4_friday_mode_contract import (  # noqa: E402
+    load_openfriday_symbols,
+    load_v4_docked_mode_tool_schemas,
 )
+
+_OF_SYM = load_openfriday_symbols()
+FRIDAY_V3_SYSTEM_PROMPT = _OF_SYM["DOCKED_MODE_SYSTEM_PROMPT"]
+FRIDAY_V3_SPOKEN_SYSTEM_PROMPT = _OF_SYM["FRIDAY_MODE_SYSTEM_PROMPT"]
+
+
+def load_frozen_v3_tool_schemas(
+    *,
+    include_core: bool = True,
+    include_knowledge: bool = True,
+    include_mcp_samples: bool = False,
+    subset: set[str] | None = None,
+) -> list[dict[str, Any]]:
+    schemas = load_v4_docked_mode_tool_schemas(
+        include_knowledge=include_knowledge,
+        include_gui=True,
+        include_mcp_samples=include_mcp_samples,
+        subset=subset,
+    )
+    if not include_core:
+        knowledge_and_mcp = {"web_search", "fetch_page", "memory_search", "local_doc_search"}
+        schemas = [s for s in schemas if s["name"] in knowledge_and_mcp or s["name"].startswith("mcp__")]
+    return schemas
 
 # ---------------------------------------------------------------------------
 # Deterministic seed scenarios for all 4 Stage-3 pillars
@@ -657,7 +679,18 @@ def generate_dry_run_trajectories(*, count_per_pillar: int = 4, seed: int = 42) 
             "recent_actions": [],
             "interrupted": False,
             "user_updates": [],
-            "assistant_tool_calls": [{"name": "highlight", "arguments": {"x": 860, "y": 140, "label": "Save"}}],
+            "assistant_tool_calls": [
+                {
+                    "name": "draw_overlay",
+                    "arguments": {
+                        "primitives": [
+                            {"type": "circle", "x": 860, "y": 140, "r": 25},
+                            {"type": "text", "x": 860, "y": 140, "text": "Save"},
+                        ],
+                        "ttl_ms": 3000,
+                    },
+                }
+            ],
             "assistant_content": "",
         },
         {

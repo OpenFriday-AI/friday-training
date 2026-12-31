@@ -19,8 +19,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from scripts.data.v3_harness_contract import (  # noqa: E402
-    load_frozen_v3_tool_schemas,
+from scripts.data.v4_friday_mode_contract import (  # noqa: E402
+    load_v4_docked_mode_tool_schemas,
 )
 
 DEFAULT_SUITES = (
@@ -32,8 +32,8 @@ DEFAULT_SUITES = (
 def load_profile_tool_names(profile: str) -> set[str]:
     """Load exact tool names registered in OpenFriday for `profile` ('core' or 'legacy')."""
     if profile == "core":
-        schemas = load_frozen_v3_tool_schemas(
-            include_core=True, include_knowledge=True, include_mcp_samples=True
+        schemas = load_v4_docked_mode_tool_schemas(
+            include_knowledge=True, include_gui=True, include_mcp_samples=True
         )
         return {s["name"] for s in schemas}
 
